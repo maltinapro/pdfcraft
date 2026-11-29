@@ -111,7 +111,7 @@ The design system is the package `@maltinapro/pdfcraft-design` (`frontend/packag
 - `tokens.css` (Material Design 3 roles, light/dark, high contrast, forced colors; `@import '@maltinapro/pdfcraft-design/tokens.css'` in `App.css`, `site.css`, `viewer.css`), `ui.css` (the `.ui-*` styles; loaded by the package barrel) and the components `Banner`, `BottomSheet`, `Button`, `ButtonLink`, `Card`, `Chip`/`FilterChip`, `Dialog`, `EmptyState`, `Menu`/`MenuItem`, `SegmentedButton`, `Snackbar`, `AppIcon`/`DocIcon`/`StatusIcon` and the theme preference (`applyTheme`, `storedTheme`, `systemTheme`).
 - The package has no i18n (texts such as `Banner`'s `dismissLabel` are passed in by the caller) and no dependency on the app or on the editor; `src/boundary.test.ts` allows only `react`/`react-dom` imports and `localStorage` only in `theme.ts`.
 - Tests: `tokens.test.mjs` is the **contrast test** (AA text contrast and UI boundaries for light, dark and both high-contrast variants), `theme.test.mjs`, `components.test.tsx`. Run `cd frontend && npm test`.
-- Visual check after a change: `npm run build` and `npm run screenshots -- --production`; `npm run budget` limits the app CSS, which includes the design package's `ui.css` since Vite 8.4.
+- Visual check after a change: `npm run build` and `npm run screenshots -- --production`; `npm run budget` limits the app CSS, which contains the design package's `ui.css`.
 - A change to a token, a component or an icon needs an entry in `frontend/packages/design/CHANGELOG.md`; a release is a version bump in the package's `package.json` plus the tag.
 
 ## E-invoice viewer and checker
