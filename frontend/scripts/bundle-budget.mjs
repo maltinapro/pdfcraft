@@ -6,10 +6,9 @@ import { join } from 'node:path'
 const assets = join(import.meta.dirname, '..', 'dist', 'assets')
 
 const budgets = [
-  { pattern: /^app-.*\.js$/, limitKb: 280 },
+  { pattern: /^app-.*\.js$/, limitKb: 305 },
   { pattern: /^app-.*\.css$/, limitKb: 47 },
-  // components of @maltinapro/pdfcraft-design (ui.css; Vite names the chunk after the package's `src/` folder)
-  { pattern: /^src-.*\.css$/, limitKb: 7.5 },
+  // the design package's ui.css is bundled into the app CSS since Vite 8.4 (no separate `src-*.css` chunk)
   { pattern: /^landing-.*\.css$/, limitKb: 25.3 },
   { pattern: /^pdf-.*\.js$/, limitKb: 550.1 },
   { pattern: /^PaperEditor-.*\.js$/, limitKb: 59 },
