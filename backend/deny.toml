@@ -11,12 +11,6 @@ yanked = "deny"
 # citationberg, krilla/usvg); no safe upgrade exists and none of them parses request data directly.
 # Re-check the list whenever Typst is updated and remove entries that are no longer reported.
 ignore = [
-    { id = "RUSTSEC-2024-0436", reason = "paste (unmaintained): hayagriva/biblatex, macro only" },
-    { id = "RUSTSEC-2024-0320", reason = "yaml-rust (unmaintained): syntect of Typst" },
-    { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml (unmaintained): serde_yaml of hayagriva (Typst)" },
-    { id = "RUSTSEC-2025-0141", reason = "bincode 1 (unmaintained): syntect of Typst" },
-    { id = "RUSTSEC-2026-0192", reason = "ttf-parser (unmaintained): Typst font handling and usvg" },
-    { id = "RUSTSEC-2026-0206", reason = "rustybuzz (unmaintained): Typst text shaping and usvg" },
     { id = "RUSTSEC-2026-0194", reason = "quick-xml 0.38 via citationberg (Typst bibliography styles, not request data)" },
     { id = "RUSTSEC-2026-0195", reason = "quick-xml 0.38 via citationberg (Typst bibliography styles, not request data)" },
 ]
