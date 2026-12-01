@@ -32,6 +32,6 @@ compile() {
     --input "bleed=$1" "$here/flyer.typ" "$2"
 }
 
-compile "$bleed" "$here/flyer-dinlang-druck.pdf"
-compile 0mm "$here/flyer-dinlang-vorschau.pdf"
-echo "Wrote flyer-dinlang-druck.pdf (bleed $bleed) and flyer-dinlang-vorschau.pdf"
+compile "$bleed" "$here/flyer-a4-druck.pdf"
+compile 0mm "$here/flyer-a4-vorschau.pdf"
+echo "Wrote flyer-a4-druck.pdf (bleed $bleed) and flyer-a4-vorschau.pdf"

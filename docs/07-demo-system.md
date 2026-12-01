@@ -17,7 +17,7 @@ The frontend serves a German landing page at `/` (`frontend/index.html`, no Java
 
 The logo source is `frontend/public/logo.svg` (transparent background, white sticker outline). Everything else in `frontend/public/` is derived from it: `favicon.svg`, `favicon.ico`, `favicon-32.png`, `apple-touch-icon.png`, `icon-192.png`/`icon-512.png` (referenced by `site.webmanifest`), `logo-mark.png` (configurator header), `logo-wide.png` (landing hero and README) and `og-image.png` (Open Graph/Twitter card, 1200x630). If you change `logo.svg`, regenerate these files. Brand colors: navy `#241259`, orange `#F25D39`, violet `#4A2FB0` (CSS variables `--brand`/`--accent-orange` in `frontend/src/App.css`, `--navy`/`--orange`/`--violet` in `frontend/src/landing.css`). The landing hero shows the logo as a tilted sticker.
 
-Print material: `marketing/flyer/` holds a DIN-lang flyer (front: an invoice whose line items are the benefits, back: an annotated excerpt of the real ZUGFeRD XML) as Typst source with ready print PDFs; see [its README](../marketing/flyer/README.md) for building and print settings.
+Print material: `marketing/flyer/` holds a DIN A4 flyer (front: a DIN 5008 invoice whose line items are the benefits, back: an annotated excerpt of the real ZUGFeRD XML) as Typst source with ready print PDFs; see [its README](../marketing/flyer/README.md) for building and print settings.
 
 ### Search engines (SEO)
 
