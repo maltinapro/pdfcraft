@@ -274,7 +274,8 @@
         let n = margin-notes.at(str(it.number), default: none)
         if n != none {
           h(4mm)
-          box(place(horizon + left, dy: -0.6mm,
+          // bottom of the empty box = baseline of the code line
+          box(place(bottom + left, dy: 0.4mm,
             text(font: hand, weight: "bold", size: 14pt, fill: orange, style: "normal", n)))
         }
       }
