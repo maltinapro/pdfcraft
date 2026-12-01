@@ -21,6 +21,7 @@ PDFCraft is a full-stack PDF template builder:
 - Package registry: `@maltinapro/pdfcraft-design` and `@maltinapro/pdfcraft-editor` are published to GitHub Packages (`https://npm.pkg.github.com`; the scope must equal the repository owner `maltinapro`). Consumers set `@maltinapro:registry=https://npm.pkg.github.com` in `.npmrc` and need a token with `read:packages` (`NODE_AUTH_TOKEN`), even for public packages; details in `docs/10-architecture-and-extending.md` "Package registry"
 - `backend/` — API server (`/v1/invoices`, `/v1/invoices/bulk`, `/v1/free-token`, `/health`; metrics on a separate listener)
 - `deploy/helm/pdfcraft/` — Helm chart (optional PodMonitor/PrometheusRule, Grafana dashboards in `dashboards/`)
+- `marketing/flyer/` — printable DIN A4 flyer in Typst (front: invoice parody, back: annotated ZUGFeRD XML); build with `marketing/flyer/build.sh`, details in its `README.md`
 - `README.md` — product overview and setup
 
 ## Local Development

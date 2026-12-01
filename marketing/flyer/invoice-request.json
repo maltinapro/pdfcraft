@@ -1,0 +1,70 @@
+{
+ "settings": {
+  "sender": {
+   "name": "digitalrechnung.jetzt",
+   "address": "Erkrather Str. 401",
+   "city": "40231 Düsseldorf",
+   "email": "hello@maltina.pro",
+   "vatId": "DE123456789"
+  },
+  "bank": {
+   "iban": "DE89370400440532013000"
+  },
+  "locale": "de-de",
+  "einvoiceProfile": "en16931",
+  "paymentDays": 0
+ },
+ "invoice": {
+  "number": "2027-0001",
+  "date": "2027-01-01",
+  "recipient": {
+   "name": "Dich",
+   "address": "Schreibtisch, neben dem Papierstapel",
+   "city": "00000 Überall"
+  },
+  "items": [
+   {
+    "description": "Direkt auf dem Papier ausfüllen",
+    "quantity": 1,
+    "unit": "pcs",
+    "price": 0,
+    "taxRate": 19
+   },
+   {
+    "description": "ZUGFeRD & XRechnung inklusive",
+    "quantity": 1,
+    "unit": "pcs",
+    "price": 0,
+    "taxRate": 19
+   },
+   {
+    "description": "Kein Konto, keine Installation",
+    "quantity": 1,
+    "unit": "pcs",
+    "price": 0,
+    "taxRate": 19
+   },
+   {
+    "description": "Deine Daten bleiben bei dir",
+    "quantity": 1,
+    "unit": "pcs",
+    "price": 0,
+    "taxRate": 19
+   },
+   {
+    "description": "Rechnung, Angebot & Co.",
+    "quantity": 1,
+    "unit": "pcs",
+    "price": 0,
+    "taxRate": 19
+   },
+   {
+    "description": "Open Source",
+    "quantity": 1,
+    "unit": "pcs",
+    "price": 0,
+    "taxRate": 19
+   }
+  ]
+ }
+}
