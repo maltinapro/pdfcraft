@@ -35,7 +35,7 @@
 
 #set document(
   title: "digitalrechnung.jetzt – Flyer",
-  author: "maltina.pro UG (haftungsbeschränkt) i. G.",
+  author: "maltina.pro UG (haftungsbeschränkt)",
   date: datetime(year: 2026, month: 12, day: 1),
 )
 #set text(font: sans, size: 10pt, fill: ink, lang: "de", hyphenate: false)
@@ -44,13 +44,14 @@
 // Places content at trim coordinates (x/y measured from the trimmed edge).
 #let at(x, y, body) = place(top + left, dx: bleed + x, dy: bleed + y, body)
 
-#let mascot(width) = {
-  // logo.svg is 1024 x 1024; the waving document sits in a box of
-  // ~ 0.48 x 0.37 of the width, starting at (0.255, 0.172).
-  let full = width / 0.48
-  block(width: width, height: full * 0.37, clip: true,
-    place(top + left, dx: -full * 0.255, dy: -full * 0.172,
-      image("/frontend/public/logo.svg", width: full, height: full)))
+// mascot.svg = the waving document from logo.svg without sticker outline
+// and wordmark; on dark ground its navy outline is drawn white instead.
+#let mascot-svg = read("mascot.svg")
+#let mascot(width, outline: none) = {
+  let svg = if outline == none { mascot-svg } else {
+    mascot-svg.replace("id=\"outline\" fill=\"#241259\"", "id=\"outline\" fill=\"" + outline + "\"")
+  }
+  image(bytes(svg), format: "svg", width: width, alt: "digitalrechnung.jetzt mascot")
 }
 
 #let qr(size, dark: navy) = qr-code(url, width: size, dark-color: rgb("#241259"), alt: url)
@@ -77,16 +78,16 @@
 }
 
 // letterhead: mascot + wordmark, contact column on the right
-#at(ml - 3mm, 13mm, mascot(30mm))
+#at(ml - 1mm, 14.5mm, mascot(27mm))
 #at(ml + 30mm, 17.5mm, block(width: 100mm)[
   #text(font: display, weight: "black", size: 25pt, fill: navy, tracking: -0.4pt)[digitalrechnung#text(fill: orange)[.]jetzt]
   #v(-2.6mm)
   #text(size: 11pt, fill: muted)[E-Rechnungen schreiben, ohne Kopfschmerzen.]
 ])
-#at(trim-w - mr - 40mm, 18mm, block(width: 40mm, align(right, {
+#at(trim-w - mr - 40mm, 16.5mm, block(width: 40mm, align(right, {
   set text(size: 7.5pt, fill: muted)
   set par(leading: 0.5em)
-  [digitalrechnung.jetzt\ Erkrather Str. 401\ 40231 Düsseldorf\ hello\@maltina.pro]
+  [maltina.pro UG\ (haftungsbeschränkt)\ Erkrather Str. 401\ 40231 Düsseldorf\ hello\@maltina.pro]
 })))
 
 // address field (45 mm from the top, 85 x 45 mm)
@@ -95,7 +96,7 @@
   [PERSÖNLICH · LESEN LOHNT SICH]
 }))
 #at(ml, 57mm, block(width: 85mm)[
-  #text(size: 7pt, fill: muted)[#underline(offset: 1.5pt, stroke: 0.3pt + muted)[digitalrechnung.jetzt · Erkrather Str. 401 · 40231 Düsseldorf]]
+  #text(size: 6.6pt, fill: muted)[#underline(offset: 1.5pt, stroke: 0.3pt + muted)[maltina.pro UG (haftungsbeschränkt) · Erkrather Str. 401 · 40231 Düsseldorf]]
   #v(1.2mm)
   #set par(leading: 0.5em)
   #text(size: 12pt, weight: "semibold")[Dich]\
@@ -223,7 +224,7 @@
 #at(ml - 4mm, 24.5mm, block(width: 135mm, text(fill: paper, weight: "bold", size: 21pt, font: display, tracking: -0.3pt)[
   Gleiche Rechnung. Diesmal so, wie Buchhaltungs-Software sie liest.
 ]))
-#at(trim-w - mr - 30mm, 12mm, rotate(8deg, mascot(32mm)))
+#at(trim-w - mr - 30mm, 12mm, rotate(8deg, mascot(29mm, outline: "#FFFFFF")))
 
 // code window
 #let xml = read("factur-x-excerpt.xml").trim()
@@ -302,5 +303,5 @@
 }))
 
 #at(ml - 4mm, 286.5mm, block(width: trim-w - ml - mr + 4mm, text(size: 7pt, fill: cmyk(25%, 30%, 0%, 25%))[
-  maltina.pro UG (haftungsbeschränkt) i. G. · Erkrather Str. 401 · 40231 Düsseldorf · hello\@maltina.pro
+  maltina.pro UG (haftungsbeschränkt) · Erkrather Str. 401 · 40231 Düsseldorf · hello\@maltina.pro
 ]))

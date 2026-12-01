@@ -10,6 +10,7 @@ A two-sided flyer for https://digitalrechnung.jetzt/, written in Typst like the 
 | `flyer-a4-druck.pdf` | Print file: 216 × 303 mm = DIN A4 210 × 297 mm + 3 mm bleed on every side, 2 pages (front, back) |
 | `flyer-a4-vorschau.pdf` | Same pages at trim size, without bleed (for screens) |
 | `flyer.typ` | Source |
+| `mascot.svg` | Mascot from `frontend/public/logo.svg` without sticker outline and wordmark (paths 5–14); `flyer.typ` draws its outline white on the dark back |
 | `factur-x-excerpt.xml` | XML shown on the back (shortened, comments added) |
 | `invoice-request.json` | Request that produced the original XML (`POST /v1/invoices`) |
 | `xml.tmTheme` | Syntax colours for the XML |
