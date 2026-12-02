@@ -64,7 +64,7 @@
 
 #set document(
   title: "digitalrechnung.jetzt – Anschreiben",
-  author: "maltina.pro UG (haftungsbeschränkt) i. G.",
+  author: "maltina.pro UG (haftungsbeschränkt)",
   date: letter-date,
 )
 #set page(width: page-w, height: page-h, margin: 0mm)
@@ -125,7 +125,7 @@
   at(page-w - mr - 48mm, 14mm, block(width: 48mm, align(right, {
     set text(size: 7.5pt, fill: muted)
     set par(leading: 0.5em)
-    [maltina.pro UG\ (haftungsbeschränkt) i.~G.\ Erkrather Str. 401\ 40231 Düsseldorf\ hello\@maltina.pro\ maltina.pro]
+    [maltina.pro UG\ (haftungsbeschränkt)\ Erkrather Str. 401\ 40231 Düsseldorf\ hello\@maltina.pro\ maltina.pro]
   })))
   at(ml, 37mm, line(length: cw, stroke: 0.8pt + orange))
 
@@ -140,7 +140,7 @@
     [KEINE RECHNUNG · VERSPROCHEN]
   }))
   at(ml, 57mm, block(width: 85mm, {
-    text(size: 6.1pt, fill: muted, underline(offset: 1.5pt, stroke: 0.3pt + muted)[maltina.pro UG (haftungsbeschränkt) i.~G. · Erkrather Str. 401 · 40231 Düsseldorf])
+    text(size: 6.1pt, fill: muted, underline(offset: 1.5pt, stroke: 0.3pt + muted)[maltina.pro UG (haftungsbeschränkt) · Erkrather Str. 401 · 40231 Düsseldorf])
     v(1.2mm)
     set par(leading: 0.5em)
     set text(size: 10.5pt)
@@ -245,7 +245,7 @@
     line(length: 100%, stroke: 0.4pt + hair)
     v(-0.6mm)
     [\* Zwischen Unternehmen im Inland, mit Ausnahmen (z.~B. Kleinunternehmer, Rechnungen bis 250~€): digitalrechnung.jetzt/e-rechnungspflicht \
-     maltina.pro UG (haftungsbeschränkt) i.~G. · Erkrather Str. 401 · 40231 Düsseldorf · hello\@maltina.pro ·
+     maltina.pro UG (haftungsbeschränkt) · Erkrather Str. 401 · 40231 Düsseldorf · hello\@maltina.pro ·
      Quellcode: github.com/maltinapro/pdfcraft]
   }))
 }

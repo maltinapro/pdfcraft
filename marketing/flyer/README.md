@@ -58,7 +58,7 @@ Fonts (all SIL Open Font License): Inter 4.1, JetBrains Mono 2.304 and Kalam. Th
 - Put the letter in front (address towards the window) and the flyer behind it, front side (the invoice) facing the letter, so the reader sees the joke invoice first.
 - Hand delivery needs no stamp. Do not put advertising into mailboxes marked "Keine Werbung" (or similar); that is not allowed in Germany.
 
-The legal statements in the letter (deadlines, exceptions, "i. G.") follow the landing page and `/e-rechnungspflicht/`. Update the letter when they change. It has not been reviewed by a lawyer.
+The legal statements in the letter (deadlines, exceptions) follow the landing page and `/e-rechnungspflicht/`; update the letter when they change. Unlike the imprint, the letter names the company without "i. G." (on purpose). It has not been reviewed by a lawyer.
 
 ## Updating the XML
 
