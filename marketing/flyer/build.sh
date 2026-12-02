@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Builds the flyer PDFs (print file with bleed + preview without bleed).
+# Builds the flyer PDFs (print file with bleed + preview without bleed) and
+# the cover letter (generic address; with RECIPIENTS=<csv> also one letter
+# per row in anschreiben-a4-serie.pdf).
 # Needs the Typst CLI (>= 0.14) on PATH or in $TYPST, plus curl and unzip
 # for the one-time font download into ./fonts (not committed).
 set -euo pipefail
@@ -26,12 +28,29 @@ if [ ! -f "$fonts/Kalam-Bold.ttf" ]; then
   done
 fi
 
-compile() {
+typst_compile() {
   "$typst" compile --root "$root" --font-path "$fonts" --ignore-system-fonts \
-    --package-path "$root/backend/vendor/typst-packages" \
-    --input "bleed=$1" "$here/flyer.typ" "$2"
+    --package-path "$root/backend/vendor/typst-packages" "$@"
 }
 
-compile "$bleed" "$here/flyer-a4-druck.pdf"
-compile 0mm "$here/flyer-a4-vorschau.pdf"
+typst_compile --input "bleed=$bleed" "$here/flyer.typ" "$here/flyer-a4-druck.pdf"
+typst_compile --input bleed=0mm "$here/flyer.typ" "$here/flyer-a4-vorschau.pdf"
 echo "Wrote flyer-a4-druck.pdf (bleed $bleed) and flyer-a4-vorschau.pdf"
+
+letter_inputs=()
+[ -n "${SIGNER:-}" ] && letter_inputs+=(--input "signer=$SIGNER")
+[ -n "${LETTER_DATE:-}" ] && letter_inputs+=(--input "date=$LETTER_DATE")
+typst_compile "${letter_inputs[@]}" "$here/anschreiben.typ" "$here/anschreiben-a4.pdf"
+echo "Wrote anschreiben-a4.pdf"
+
+if [ -n "${RECIPIENTS:-}" ]; then
+  # Typst only reads files below --root, so the CSV must live inside the repository.
+  csv="$(realpath "$RECIPIENTS")"
+  case "$csv" in
+    "$root"/*) ;;
+    *) echo "RECIPIENTS must be a file inside $root" >&2; exit 1 ;;
+  esac
+  typst_compile "${letter_inputs[@]}" --input "recipients=${csv#"$root"}" \
+    "$here/anschreiben.typ" "$here/anschreiben-a4-serie.pdf"
+  echo "Wrote anschreiben-a4-serie.pdf (one letter per row of $RECIPIENTS)"
+fi
