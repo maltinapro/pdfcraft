@@ -286,7 +286,7 @@ pub async fn checkout(
 
     let mut payment = json!({
         "amount": { "currency": cfg.paid_currency, "value": price.amount },
-        "description": format!("PDFCraft {plan}, {} days", req.days),
+        "description": format!("digitalrechnung.jetzt {plan}, {} days", req.days),
         "redirectUrl": redirect_url(success, &order)?,
         "webhookUrl": format!("{public}/v1/mollie/webhook"),
         "metadata": metadata,
@@ -453,7 +453,7 @@ async fn start_subscription(
         "amount": { "currency": cfg.paid_currency, "value": price.amount },
         "interval": format!("{days} days"),
         "startDate": ymd(store::now() + days * DAY),
-        "description": format!("PDFCraft {plan}, {days} days"),
+        "description": format!("digitalrechnung.jetzt {plan}, {days} days"),
         "webhookUrl": format!("{public}/v1/mollie/webhook"),
         "metadata": { "product": PRODUCT, "token_id": token_id, "days": days },
     });

@@ -47,7 +47,7 @@ export async function readBackup(file: File): Promise<BackupContent> {
   } catch {
     throw new Error(tr('Datei ist kein gültiges JSON.', 'File is not valid JSON.'))
   }
-  if (!isObj(json)) throw new Error(tr('Das ist keine PDFCraft-Sicherung.', 'This is not a PDFCraft backup.'))
+  if (!isObj(json)) throw new Error(tr('Das ist keine digitalrechnung.jetzt-Sicherung.', 'This is not a digitalrechnung.jetzt backup.'))
   if (json.backupVersion !== undefined) {
     if (typeof json.backupVersion !== 'number' || json.backupVersion > BACKUP_VERSION) {
       throw new Error(tr('Die Sicherung stammt aus einer neueren Version.', 'The backup comes from a newer version.'))
@@ -62,7 +62,7 @@ export async function readBackup(file: File): Promise<BackupContent> {
   }
   if (json.archiveVersion === 1) return { archive: validEntries(json.entries) }
   if (typeof json.schemaVersion === 'number') return { config: parseConfig(json), archive: [] }
-  throw new Error(tr('Das ist keine PDFCraft-Sicherung.', 'This is not a PDFCraft backup.'))
+  throw new Error(tr('Das ist keine digitalrechnung.jetzt-Sicherung.', 'This is not a digitalrechnung.jetzt backup.'))
 }
 
 export function loadLastBackup(): string | null {

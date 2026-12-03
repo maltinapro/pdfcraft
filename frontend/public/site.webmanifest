@@ -1,6 +1,6 @@
 {
   "name": "digitalrechnung.jetzt",
-  "short_name": "PDFCraft",
+  "short_name": "digitalrechnung.jetzt",
   "start_url": "/app/",
   "display": "standalone",
   "background_color": "#ffffff",
