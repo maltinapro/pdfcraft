@@ -1,0 +1,12 @@
+/* The digitalrechnung.jetzt wordmark as in the logo and the flyer: black weight, tight tracking, orange dot.
+   Markup: <span class="wordmark">digitalrechnung<span class="wordmark-dot">.</span>jetzt</span> */
+.wordmark {
+  color: var(--color-wordmark);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.wordmark-dot {
+  color: var(--color-wordmark-dot);
+}

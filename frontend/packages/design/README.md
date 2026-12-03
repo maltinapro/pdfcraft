@@ -57,6 +57,7 @@ separate stylesheet because the host decides where they are loaded (static pages
 | Export | Description |
 | --- | --- |
 | `@maltinapro/pdfcraft-design/tokens.css` | CSS custom properties: color roles (light, dark, `prefers-contrast: more`, forced colors), zone colors, type scale, spacing, radii, motion. Components use roles only, never hex values. |
+| `@maltinapro/pdfcraft-design/wordmark.css` | `.wordmark` / `.wordmark-dot`: the digitalrechnung.jetzt wordmark (black weight, navy, orange dot; light text in dark mode). |
 | `Button`, `ButtonLink` | `filled`, `tonal`, `text`, `icon`, `danger`; the link looks like a button. |
 | `Card`, `Banner`, `EmptyState`, `Snackbar` | Grouped content (`default`/`primary`/`danger`), inline messages (`info`/`warning`/`error`/`success`, `dismissLabel` names the close button), empty/error/loading pattern, transient message. |
 | `Chip`, `FilterChip`, `SegmentedButton` | Assist/status chips, toggleable filter chip, segmented choice. |

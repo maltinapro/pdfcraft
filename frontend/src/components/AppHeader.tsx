@@ -27,7 +27,7 @@ export function AppHeader({ title, route = '', unsaved = 0, children, editor = f
       )}
       <a className="app-title" href={routeHref('')} aria-label={tr('digitalrechnung.jetzt – Start', 'digitalrechnung.jetzt – Home')}>
         <img className="logo" src="/logo-mark.png" width="32" height="32" alt="" />
-        <span className="app-brand-name">digitalrechnung.jetzt</span>
+        <span className="app-brand-name wordmark">digitalrechnung<span className="wordmark-dot">.</span>jetzt</span>
       </a>
       {title && <span className="app-page-title" title={title}>{title}</span>}
       {!editor && <HeaderNav route={route} unsaved={unsaved} />}
