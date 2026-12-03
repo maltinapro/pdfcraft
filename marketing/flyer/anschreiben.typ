@@ -32,9 +32,10 @@
 #let hair = luma(215)
 #let tint = rgb("#F6F4FB")
 #let peach = rgb("#FFF1EC")
-// maltina.pro company colours (homepage light theme, logo)
-#let mp-ink = rgb("#292525")
-#let mp-accent = rgb("#B0286F")
+// maltina.pro company colours: the palette of the logo (plum, pink, lavender)
+#let mp-plum = rgb("#5B1F55")
+#let mp-pink = rgb("#F062A8")
+#let mp-lavender = rgb("#B9A4E8")
 
 #let sans = ("Inter",)
 #let display = ("Inter Display", "Inter")
@@ -127,18 +128,18 @@
 #let letter(r) = {
   // ------------------------------------------------ letterhead
   at(ml - 1.5mm, 11.5mm, company-logo(23mm))
-  at(ml + 24mm, 9mm, note(size: 13pt, angle: -6deg, fill: violet)[Hallo, Nachbar!])
+  at(ml + 24mm, 9mm, note(size: 13pt, angle: -6deg, fill: mp-plum)[Hallo, Nachbar!])
   at(ml + 25mm, 16mm, block(width: 100mm)[
-    #text(font: display, weight: "black", size: 25pt, fill: mp-ink, tracking: -0.5pt)[maltina#text(fill: mp-accent)[.pro]]
+    #text(font: display, weight: "black", size: 25pt, fill: mp-plum, tracking: -0.5pt)[maltina#text(fill: mp-pink)[.pro]]
     #v(-2.8mm)
-    #text(size: 9.5pt, fill: muted)[Kleines Software-Start-up aus Düsseldorf.\ Wir machen E-Rechnungen leicht: #text(fill: navy, weight: "semibold")[digitalrechnung.jetzt]]
+    #text(size: 9.5pt, fill: muted)[Kleines Software-Start-up aus Düsseldorf.\ Wir machen E-Rechnungen leicht: #text(fill: mp-plum, weight: "semibold")[digitalrechnung.jetzt]]
   ])
   at(page-w - mr - 48mm, 14mm, block(width: 48mm, align(right, {
     set text(size: 7.5pt, fill: muted)
     set par(leading: 0.5em)
     [maltina.pro UG\ (haftungsbeschränkt)\ Erkrather Str. 401\ 40231 Düsseldorf\ hello\@maltina.pro\ maltina.pro]
   })))
-  at(ml, 37mm, line(length: cw, stroke: 0.8pt + orange))
+  at(ml, 37mm, line(length: cw, stroke: 0.8pt + mp-pink))
 
   // DIN 5008 fold marks (105 / 210 mm) and punch mark (148.5 mm)
   for (y, l) in ((105mm, 5mm), (148.5mm, 8mm), (210mm, 5mm)) {
