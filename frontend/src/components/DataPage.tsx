@@ -32,8 +32,8 @@ export function DataPage({ notice, onDismissNotice, lastBackup, unsaved, onBacku
         <h1>{tr('Daten & Sicherung', 'Data & backup')}</h1>
         <p className="page-lead">
           {tr(
-            'PDFCraft hat kein Benutzerkonto und speichert nichts auf unseren Servern. Ihre Angaben und Belege liegen ausschließlich in diesem Browser auf diesem Gerät.',
-            'PDFCraft has no user account and stores nothing on our servers. Your details and documents are kept only in this browser on this device.',
+            'digitalrechnung.jetzt hat kein Benutzerkonto und speichert nichts auf unseren Servern. Ihre Angaben und Belege liegen ausschließlich in diesem Browser auf diesem Gerät.',
+            'digitalrechnung.jetzt has no user account and stores nothing on our servers. Your details and documents are kept only in this browser on this device.',
           )}
         </p>
 

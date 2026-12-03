@@ -25,9 +25,9 @@ export function AppHeader({ title, route = '', unsaved = 0, children, editor = f
           <AppIcon name="back" />
         </a>
       )}
-      <a className="app-title" href={routeHref('')} aria-label={tr('PDFCraft – Start', 'PDFCraft – Home')}>
+      <a className="app-title" href={routeHref('')} aria-label={tr('digitalrechnung.jetzt – Start', 'digitalrechnung.jetzt – Home')}>
         <img className="logo" src="/logo-mark.png" width="32" height="32" alt="" />
-        <span className="app-brand-name">PDFCraft</span>
+        <span className="app-brand-name">digitalrechnung.jetzt</span>
       </a>
       {title && <span className="app-page-title" title={title}>{title}</span>}
       {!editor && <HeaderNav route={route} unsaved={unsaved} />}
