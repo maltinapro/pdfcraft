@@ -369,6 +369,16 @@
   color: var(--color-white);
 }
 
+.company-brand {
+  margin: var(--space-2) 0;
+  font-size: 32px;
+  line-height: 1.2;
+}
+
+.company-brand a {
+  text-decoration: none;
+}
+
 .landing-main summary {
   min-height: 48px;
   color: var(--color-primary);

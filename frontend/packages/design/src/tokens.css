@@ -30,6 +30,10 @@
   --color-logo-orange: #F25D39;
   --color-wordmark: var(--color-logo-navy);
   --color-wordmark-dot: var(--color-logo-orange);
+  --color-logo-plum: #5B1F55;
+  --color-logo-pink: #F062A8;
+  --color-company-wordmark: var(--color-logo-plum);
+  --color-company-wordmark-accent: var(--color-logo-pink);
   --color-white: #FFFFFF;
   --color-black: #000000;
 
@@ -121,6 +125,7 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
   --color-wordmark: var(--color-on-surface);
+  --color-company-wordmark: var(--color-on-surface);
   --color-primary: #CABEFF;
   --color-on-primary: #310498;
   --color-primary-container: #482CAE;

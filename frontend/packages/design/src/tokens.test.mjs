@@ -36,6 +36,7 @@ const textPairs = [
   ['--color-on-surface', '--color-surface'],
   ['--color-wordmark', '--color-surface'],
   ['--color-wordmark', '--color-surface-container'],
+  ['--color-company-wordmark', '--color-surface'],
   ['--color-on-surface', '--color-surface-container-low'],
   ['--color-on-surface', '--color-surface-container'],
   ['--color-on-surface', '--color-surface-container-high'],
