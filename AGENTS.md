@@ -1,6 +1,8 @@
 # AGENTS.md
 
 ## Project
+PDFCraft is the name of the GitHub project and the code (repository, packages, crates). The product is called **digitalrechnung.jetzt**: in texts for customers and in marketing (flyer, cover letter, landing pages, app texts), call the product digitalrechnung.jetzt, never PDFCraft. The company is maltina.pro.
+
 PDFCraft is a full-stack PDF template builder:
 - Frontend: React + Vite (form-based invoice configurator)
 - Backend: Rust + Axum
