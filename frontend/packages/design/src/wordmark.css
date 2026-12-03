@@ -1,0 +1,27 @@
+/* The digitalrechnung.jetzt wordmark as in the logo and the flyer: black weight, tight tracking, orange dot.
+   Markup: <span class="wordmark">digitalrechnung<span class="wordmark-dot">.</span>jetzt</span> */
+.wordmark {
+  color: var(--color-wordmark);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.wordmark-dot {
+  color: var(--color-wordmark-dot);
+}
+
+/* The maltina.pro company wordmark as on the cover letter: plum "maltina", pink ".pro" (light text in dark mode).
+   Markup: <span class="wordmark-company">maltina<span class="wordmark-company-tld">.pro</span></span>
+   Use it for the brand only, never for the legal name or e-mail addresses. The pink is part of the logotype
+   (WCAG exempts logotypes), so keep the wordmark large (at least 24 px). */
+.wordmark-company {
+  color: var(--color-company-wordmark);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.wordmark-company-tld {
+  color: var(--color-company-wordmark-accent);
+}

@@ -23,7 +23,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./tokens.css": "./src/tokens.css",
-    "./ui.css": "./src/ui.css"
+    "./ui.css": "./src/ui.css",
+    "./wordmark.css": "./src/wordmark.css"
   },
   "sideEffects": [
     "**/*.css",

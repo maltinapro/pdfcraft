@@ -6,6 +6,13 @@ at least a minor version).
 
 ## Unreleased
 
+### Added
+
+- `wordmark.css` (`.wordmark`, `.wordmark-dot`) and the tokens `--color-wordmark` (navy, on-surface in dark) and
+  `--color-wordmark-dot` (logo orange): the digitalrechnung.jetzt wordmark as in the logo and the flyer.
+- `.wordmark-company` / `.wordmark-company-tld` and the tokens `--color-logo-plum`, `--color-logo-pink`,
+  `--color-company-wordmark`, `--color-company-wordmark-accent`: the maltina.pro wordmark as on the cover letter.
+
 ## 0.1.0
 
 First release. The files were part of the PDFCraft app (`src/styles/tokens.css`, `src/components/ui/`,
