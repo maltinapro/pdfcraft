@@ -10,6 +10,7 @@ A two-sided flyer for https://digitalrechnung.jetzt/, written in Typst like the 
 | `flyer-a4-druck.pdf` | Print file: 216 × 303 mm = DIN A4 210 × 297 mm + 3 mm bleed on every side, 2 pages (front, back) |
 | `flyer-a4-vorschau.pdf` | Same pages at trim size, without bleed (for screens) |
 | `flyer.typ` | Source |
+| `maltina-logo.svg` | maltina.pro company logo, unchanged copy of `assets/logo.svg` from the private repository `maltinapro/homepage`; `anschreiben.typ` drops its dark corner paths (only visible on the website's dark background) |
 | `mascot.svg` | Mascot from `frontend/public/logo.svg` without sticker outline and wordmark (paths 5–14); `flyer.typ` draws its outline white on the dark back |
 | `factur-x-excerpt.xml` | XML shown on the back (shortened, comments added) |
 | `invoice-request.json` | Request that produced the original XML (`POST /v1/invoices`) |
@@ -46,7 +47,7 @@ Fonts (all SIL Open Font License): Inter 4.1, JetBrains Mono 2.304 and Kalam. Th
 
 ## Cover letter
 
-`anschreiben.typ` introduces maltina.pro as a small start-up from Düsseldorf and PDFCraft/digitalrechnung.jetzt: e-invoices (ZUGFeRD, XRechnung) first, then the other features (editing on the paper, other document types, reading received e-invoices, customers and articles, ZIP/REST API) and the values (data stays in the browser, open source, from Düsseldorf, fair). It uses the formal "Sie"; its PS jokes that the flyer says "du".
+`anschreiben.typ` is a maltina.pro letter (company logo and wordmark in the letterhead, ".pro" in the homepage accent `#B0286F`) that introduces maltina.pro as a small start-up from Düsseldorf and its product digitalrechnung.jetzt (the product name; PDFCraft is only the GitHub project, see `AGENTS.md`), whose mascot waves from the call-to-action box: e-invoices (ZUGFeRD, XRechnung) first, then the other features (editing on the paper, other document types, reading received e-invoices, customers and articles, ZIP/REST API) and the values (data stays in the browser, open source, from Düsseldorf, fair). It uses the formal "Sie"; its PS jokes that the flyer says "du".
 
 - **Layout:** DIN 5008 Form B like the product's PDFs: address field 45 mm from the top and 25 mm from the left (return line, a "KEINE RECHNUNG · VERSPROCHEN" note in the endorsement zone, then the address), info block at 125/50 mm, fold marks at 105/210 mm and a punch mark at 148.5 mm. Nothing runs to the paper edge, so any office printer works (colour recommended, 80–100 g/m²).
 - **Personalised letters:** copy `empfaenger.beispiel.csv` to `empfaenger.csv` (ignored by Git, like `anschreiben-a4-serie.pdf`), one row per business, `;`-separated (the Excel default for German locales), saved as UTF-8. Columns: `firma` (bold first line), `zusatz` (e.g. `z. Hd. Frau …`, may be empty), `strasse`, `ort`, `anrede` (e.g. `Guten Tag Frau Schmitz,`; empty = `Guten Tag aus der Nachbarschaft,`). The file must be inside the repository because Typst only reads files below its root.

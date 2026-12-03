@@ -32,6 +32,9 @@
 #let hair = luma(215)
 #let tint = rgb("#F6F4FB")
 #let peach = rgb("#FFF1EC")
+// maltina.pro company colours (homepage light theme, logo)
+#let mp-ink = rgb("#292525")
+#let mp-accent = rgb("#B0286F")
 
 #let sans = ("Inter",)
 #let display = ("Inter Display", "Inter")
@@ -77,6 +80,14 @@
 #let mascot(width) = image(read("mascot.svg", encoding: none), format: "svg",
   width: width, alt: "digitalrechnung.jetzt mascot")
 
+// maltina.pro company logo (unchanged copy of maltinapro/homepage assets/logo.svg).
+// Its dark #292525 paths only fill the corners outside the circular clip (dark
+// website background); on paper their anti-aliased edge shows as a grey ring,
+// so they are dropped here.
+#let company-logo(width) = image(
+  bytes(read("maltina-logo.svg").replace(regex("<path fill=\"#292525\"[^>]*/>"), "")),
+  format: "svg", width: width, alt: "maltina.pro logo")
+
 #let note(body, size: 15pt, fill: orange, angle: -4deg) = rotate(angle, reflow: false,
   text(font: hand, weight: "bold", size: size, fill: fill, body))
 
@@ -115,12 +126,12 @@
 
 #let letter(r) = {
   // ------------------------------------------------ letterhead
-  at(ml - 1mm, 12mm, mascot(21mm))
-  at(ml + 22mm, 9mm, note(size: 13pt, angle: -6deg, fill: violet)[Hallo, Nachbar!])
-  at(ml + 23mm, 16mm, block(width: 100mm)[
-    #text(font: display, weight: "black", size: 25pt, fill: navy, tracking: -0.5pt)[maltina#text(fill: orange)[.]pro]
+  at(ml - 1.5mm, 11.5mm, company-logo(23mm))
+  at(ml + 24mm, 9mm, note(size: 13pt, angle: -6deg, fill: violet)[Hallo, Nachbar!])
+  at(ml + 25mm, 16mm, block(width: 100mm)[
+    #text(font: display, weight: "black", size: 25pt, fill: mp-ink, tracking: -0.5pt)[maltina#text(fill: mp-accent)[.pro]]
     #v(-2.8mm)
-    #text(size: 9.5pt, fill: muted)[Kleines Software-Start-up aus Düsseldorf.\ Wir machen PDFCraft – zu finden unter #text(fill: navy, weight: "semibold")[digitalrechnung.jetzt].]
+    #text(size: 9.5pt, fill: muted)[Kleines Software-Start-up aus Düsseldorf.\ Wir machen E-Rechnungen leicht: #text(fill: navy, weight: "semibold")[digitalrechnung.jetzt]]
   ])
   at(page-w - mr - 48mm, 14mm, block(width: 48mm, align(right, {
     set text(size: 7.5pt, fill: muted)
@@ -186,7 +197,7 @@
     parbreak()
     [Denn die E-Rechnung kommt: Empfangen müssen Unternehmen sie schon seit 2025. Ab 2027
      müssen Firmen mit mehr als 800.000~€ Vorjahresumsatz sie auch verschicken, ab 2028
-     alle.\* Damit daraus keine Zusatzschicht wird, haben wir *PDFCraft* gebaut:]
+     alle.\* Damit daraus keine Zusatzschicht wird, haben wir *digitalrechnung.jetzt* gebaut:]
 
     v(1.6mm)
     // feature tiles, 2 x 3
@@ -212,7 +223,9 @@
 
     v(2.6mm)
     // call to action
-    block(width: 100%, fill: peach, radius: 2mm, inset: (x: 4mm, y: 3mm),
+    block(width: 100%, fill: peach, radius: 2mm, inset: (x: 4mm, y: 3mm), {
+      // the product's mascot waves from the top right corner
+      place(top + right, dx: 1mm, dy: -10mm, rotate(8deg, mascot(17mm)))
       grid(columns: (22mm, 1fr), column-gutter: 5mm, align: horizon,
         box(fill: white, radius: 1.5mm, inset: 1.5mm, qr-code(url, width: 20mm, dark-color: navy, alt: url)),
         {
@@ -225,7 +238,8 @@
             Wasserzeichen „Entwurf“). Eigene Vorlage oder Anbindung an Ihre Software gewünscht?
             Wir sind um die Ecke: #text(weight: "bold", fill: navy)[hello\@maltina.pro]]
         },
-      ))
+      )
+    })
 
     v(2.8mm)
     [Herzliche Grüße aus Düsseldorf]
