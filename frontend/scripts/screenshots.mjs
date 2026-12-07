@@ -170,18 +170,17 @@ try {
           if (route === 'documents' && width < 840 && layout.listTop > 200) {
             throw new Error(`Document list starts too low at ${language}/${theme}/${width}: ${layout.listTop}px below the top bar`)
           }
-          if (width < 840) {
-            const heights = await page.evaluate(() => {
-              const root = document.documentElement
-              const shown = root.scrollHeight
-              root.setAttribute('data-nav-hidden', '')
-              const hidden = root.scrollHeight
-              root.removeAttribute('data-nav-hidden')
-              return { shown, hidden }
-            })
-            if (heights.shown !== heights.hidden) {
-              throw new Error(`Hiding the bottom nav changes the page height at ${language}/${theme}/${width}/${routeName}: ${JSON.stringify(heights)}`)
-            }
+          // A height change would clamp the scroll position at the page end and toggle the nav in a loop.
+          const heights = await page.evaluate(() => {
+            const root = document.documentElement
+            const shown = root.scrollHeight
+            root.setAttribute('data-nav-hidden', '')
+            const hidden = root.scrollHeight
+            root.removeAttribute('data-nav-hidden')
+            return { shown, hidden }
+          })
+          if (heights.shown !== heights.hidden) {
+            throw new Error(`Hiding the bottom nav changes the page height at ${language}/${theme}/${width}/${routeName}: ${JSON.stringify(heights)}`)
           }
           if (route === 'more') {
             await page.locator('.header-overflow > summary').click()
