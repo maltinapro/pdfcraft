@@ -410,8 +410,9 @@ body {
   .header-nav a[aria-current='page'] { color: var(--color-on-surface-variant); }
   .app { height: 100dvh; padding-bottom: calc(var(--nav-height) + env(safe-area-inset-bottom)); }
   .app.app-scroll { min-height: 100dvh; padding-bottom: calc(var(--nav-height) + env(safe-area-inset-bottom)); }
+  /* Only slide the nav away: changing the page height here would clamp the scroll position at the
+     bottom, which shows the nav again and makes the page jitter. */
   :root[data-nav-hidden] .header-nav { transform: translateY(100%); }
-  :root[data-nav-hidden] .app.app-scroll { padding-bottom: env(safe-area-inset-bottom); }
   .header-actions > .btn-primary { width: 48px; padding: 0; }
   .download-label { display: none; }
 }
