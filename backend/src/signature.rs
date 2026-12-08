@@ -53,7 +53,8 @@ const MARGIN: f32 = 2.0;
 /// Sets `viewBox`, `width` and `height` of the root element to the bounding box of everything
 /// that is drawn (alpha > 0); `None` if the SVG is blank or not in the expected shape.
 fn crop_to_content(svg: &str) -> Option<String> {
-    let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).ok()?;
+    let tree =
+        usvg::Tree::from_str(svg, &usvg::Options::default(), &usvg::Resolvers::default()).ok()?;
     let size = tree.size();
     let (w, h) = (
         (size.width() * PROBE_SCALE).ceil() as u32,
