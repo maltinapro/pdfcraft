@@ -1,0 +1,81 @@
+name: Typst packages
+
+# Renovate cannot see backend/vendor/typst-packages (typst/packages has no tags), so this workflow
+# compares them with https://github.com/typst/packages every Monday. When a package we import has a
+# newer version, backend/tools/update_typst_packages.py vendors it (with its transitive imports), the
+# render tests run, and a pull request is opened. Needs "Allow GitHub Actions to create and approve
+# pull requests" in the repository settings. Pull requests created with GITHUB_TOKEN do not start CI,
+# so the render tests run here before the pull request is opened.
+on:
+  schedule:
+    - cron: "37 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "backend/tools/update_typst_packages.py"
+      - "backend/tools/test_update_typst_packages.py"
+      - ".github/workflows/typst-packages.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -m unittest test_update_typst_packages -v
+        working-directory: backend/tools
+
+  update:
+    if: github.event_name != 'pull_request'
+    needs: tests
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      BRANCH: chore/update-typst-packages
+    steps:
+      - uses: actions/checkout@v7
+      - name: Update the vendored packages
+        shell: bash # with pipefail
+        run: python3 backend/tools/update_typst_packages.py | tee report.txt | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Check for changes
+        id: changes
+        run: |
+          if git status --porcelain -- backend/vendor frontend marketing | grep -q .; then echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.changes.outputs.changed == 'true'
+      - uses: Swatinem/rust-cache@v2
+        if: steps.changes.outputs.changed == 'true'
+        with:
+          workspaces: backend
+      - name: Render tests with the new packages
+        if: steps.changes.outputs.changed == 'true'
+        run: cargo test --locked render
+        working-directory: backend
+      - name: Open the pull request
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add backend/vendor frontend/src/template marketing/flyer
+          git commit -m "chore(deps): update vendored Typst packages"
+          git push --force origin "$BRANCH"
+          {
+            echo "Updates \`backend/vendor/typst-packages\` from typst/packages (weekly workflow, \`backend/tools/update_typst_packages.py\`)."
+            echo
+            echo '```'
+            cat report.txt
+            echo '```'
+            echo
+            echo "The render tests (\`cargo test --locked render\`) passed in the workflow. Look at the EPC QR code in an invoice PDF before merging."
+          } > body.md
+          if [ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
+            gh pr create --head "$BRANCH" --base main --title "chore(deps): update vendored Typst packages" --body-file body.md
+          else
+            gh pr edit "$BRANCH" --body-file body.md
+          fi
