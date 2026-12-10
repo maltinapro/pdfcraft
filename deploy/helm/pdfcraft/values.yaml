@@ -105,7 +105,7 @@ valkey:
 anubis:
   enabled: true
   nodeSelector: {}
-  image: ghcr.io/techarohq/anubis:v1.28.2
+  image: ghcr.io/techarohq/anubis:v1.29.0
   replicaCount: 1
   difficulty: 4
   # Valkey URL for Anubis' challenge store (shared between pods, survives restarts). Empty = the
