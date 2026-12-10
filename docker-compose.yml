@@ -52,7 +52,7 @@ services:
   # Proof-of-work challenge in front of the configurator (/app). Solving it yields a signed
   # cookie, which the backend requires before it issues a free token.
   anubis:
-    image: ghcr.io/techarohq/anubis:latest
+    image: ghcr.io/techarohq/anubis:v1.29.0
     environment:
       BIND: ":8923"
       TARGET: http://frontend:8080
@@ -71,7 +71,7 @@ services:
 
   # Local stand-in for the ingress
   edge:
-    image: nginx:alpine
+    image: nginx:1.31.11-alpine
     ports:
       - "8080:80"
     volumes:
