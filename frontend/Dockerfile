@@ -15,8 +15,9 @@ ARG APP_VERSION=
 ENV APP_VERSION=$APP_VERSION
 RUN npm run build
 
-# Unprivileged nginx: runs as UID 101 and listens on 8080 (the Service and Compose map it)
-FROM nginxinc/nginx-unprivileged:1-alpine
+# Unprivileged nginx: runs as UID 101 and listens on 8080 (the Service and Compose map it).
+# Exact tag, not a floating one, so Renovate finds updates.
+FROM nginxinc/nginx-unprivileged:1.31.7-alpine
 COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
 COPY frontend/security-headers.conf /etc/nginx/security-headers.conf
 COPY --from=build /build/dist /usr/share/nginx/html
