@@ -6,8 +6,9 @@
 // escaped there). The look is chosen by `settings.design`: every design is one dictionary of tokens
 // (see `designs` below) that the layout functions read, so the document types cannot drift apart.
 // DIN 5008 Form B positions are the same in every design: margins 25/20/20 mm, header up to 45 mm,
-// address field 45-92.4 mm, fold marks (105 / 210 mm) and punch mark (148.5 mm). The report has no
-// address field or marks: margins 20/15/15/20 mm, optional landscape, page numbers in the footer.
+// address field 45-92.4 mm (starting 20 mm from the left edge), fold marks (105 / 210 mm) and punch
+// mark (148.5 mm). The report has no address field or marks: margins 20/15/15/20 mm, optional
+// landscape, page numbers in the footer.
 {% set d = invoice or doc %}{% set is_report = doc and doc.kind == "report" %}{% set intro = settings.intro if invoice else doc.intro %}{% set closing = settings.closing if invoice else doc.closing %}{% if pay and pay.qr %}#import "@preview/sepay:0.1.1": epc-qr-code
 {% endif %}
 #let accent = rgb("{{ settings.accentColor }}")
@@ -220,10 +221,12 @@
   #"{{ d.recipient.address }}" \
   #"{{ d.recipient.city }}"
 ]
+// The field starts 20 mm from the left edge (DIN 5008 Form B, window of a DL envelope), 5 mm left of
+// the text margin; moving it keeps the information block at 125 mm.
 #let address-block(info: none) = block(height: address-height, width: 100%, if info == none {
-  address-lines
+  move(dx: -5mm, address-lines)
 } else {
-  grid(columns: (85mm, 1fr), column-gutter: 15mm, address-lines, info)
+  grid(columns: (85mm, 1fr), column-gutter: 15mm, move(dx: -5mm, address-lines), info)
 })
 
 // Small label/value pairs: a 3-column grid below the address (classic), tinted chips (contrast) or
