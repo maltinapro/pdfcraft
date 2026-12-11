@@ -4,6 +4,7 @@ import { tr, uiLocale, useLang } from '../lib/i18n'
 import { useAdapter, type PostageProduct } from '../adapter'
 import { friendlyError } from '../lib/apiErrors'
 import { ApiError } from '../lib/errors'
+import { readStampFile } from '../lib/stamp'
 import type { PostageStamp } from '../lib/types'
 
 interface Props {
@@ -29,6 +30,7 @@ export function PostageSection({ postage, onChange }: Props) {
   const [password, setPassword] = useState('')
   const [buying, setBuying] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [uploadError, setUploadError] = useState<string | null>(null)
   const [balance, setBalance] = useState<number | null>(null)
   const [lostOrder, setLostOrder] = useState<string | null>(null)
 
@@ -51,8 +53,9 @@ export function PostageSection({ postage, onChange }: Props) {
 
   useEffect(load, [postageAdapter])
 
-  // Without a Deutsche Post connection there is nothing to offer
-  if (!postageAdapter || products === 'disabled') return null
+  // Without a Deutsche Post connection only the upload of an already bought stamp is offered
+  if (!postageAdapter) return null
+  const purchasable = products !== 'disabled'
 
   const product = Array.isArray(products) ? products.find((p) => p.productCode === productCode) : undefined
 
@@ -108,6 +111,16 @@ export function PostageSection({ postage, onChange }: Props) {
     }
   }
 
+  const upload = async (file: File | undefined) => {
+    if (!file) return
+    setUploadError(null)
+    try {
+      onChange(await readStampFile(file))
+    } catch (e) {
+      setUploadError(friendlyError(e))
+    }
+  }
+
   const remove = () => {
     if (
       window.confirm(
@@ -130,10 +143,14 @@ export function PostageSection({ postage, onChange }: Props) {
           <div className="postage-stamp">
             <img src={`data:image/png;base64,${postage.base64}`} alt={tr('Internetmarke', 'Internetmarke stamp')} />
             <div>
-              <strong>{postage.productName}</strong> · {euro(postage.priceCents)}
+              <strong>{postage.productName}</strong>
+              {postage.priceCents > 0 && <> · {euro(postage.priceCents)}</>}
               <br />
               <span className="field-hint">
-                {tr('Die Marke wird in das Adressfeld gedruckt. Mit dem Herunterladen ist sie verbraucht.', 'The stamp is printed into the address field. It is used up when you download the PDF.')}
+                {tr(
+                  'Die Marke wird in das Adressfeld gedruckt. Sie gilt nur für einen Brief. Nach dem Herunterladen bleibt sie beim Beleg unter „Belege“ gespeichert, damit „PDF erneut erstellen“ sie wieder enthält.',
+                  'The stamp is printed into the address field. It is valid for one letter only. After the download it stays with the document under “Documents”, so “Create PDF again” includes it.',
+                )}
               </span>
               {sandbox && (
                 <>
@@ -160,7 +177,7 @@ export function PostageSection({ postage, onChange }: Props) {
         </>
       ) : (
         <>
-          {sandbox && (
+          {purchasable && sandbox && (
             <p className="field-hint postage-sandbox">
               {tr(
                 'Testmodus: Im Entwurfsmodus (kostenloser Zugang) werden Test-Marken der Deutschen Post erzeugt – es wird nichts abgebucht, und die Marken sind nicht gültig.',
@@ -168,7 +185,7 @@ export function PostageSection({ postage, onChange }: Props) {
               )}
             </p>
           )}
-          {!sandbox && (
+          {purchasable && !sandbox && (
             <p className="field-hint">
               {tr(
                 'Optional: Kaufen Sie eine Internetmarke der Deutschen Post mit Ihrer eigenen Portokasse. Sie wird direkt in das Adressfeld gedruckt. Ihre Zugangsdaten werden nur für diesen Kauf übertragen und nicht gespeichert.',
@@ -176,7 +193,7 @@ export function PostageSection({ postage, onChange }: Props) {
               )}
             </p>
           )}
-          {loadError && (
+          {purchasable && loadError && (
             <div className="postage-error" role="alert">
               {loadError}{' '}
               <button type="button" className="btn btn-small" onClick={load}>
@@ -184,8 +201,8 @@ export function PostageSection({ postage, onChange }: Props) {
               </button>
             </div>
           )}
-          {products === null && !loadError && <p className="field-hint">{tr('Lade Porto-Produkte …', 'Loading postage products …')}</p>}
-          {Array.isArray(products) && products.length === 0 && (
+          {purchasable && products === null && !loadError && <p className="field-hint">{tr('Lade Porto-Produkte …', 'Loading postage products …')}</p>}
+          {purchasable && Array.isArray(products) && products.length === 0 && (
             <p className="field-hint">{tr('Derzeit sind keine Porto-Produkte verfügbar.', 'No postage products are available right now.')}</p>
           )}
           {Array.isArray(products) && products.length > 0 && (
@@ -236,6 +253,25 @@ export function PostageSection({ postage, onChange }: Props) {
               </button>
             </form>
           )}
+          <label className="logo-upload postage-upload">
+            <span className="btn">{tr('Gekaufte Marke hochladen …', 'Upload bought stamp …')}</span>
+            <input
+              type="file"
+              hidden
+              accept="image/png"
+              onChange={(e) => {
+                void upload(e.target.files?.[0])
+                e.target.value = ''
+              }}
+            />
+            <span className="field-hint">
+              {tr(
+                'Haben Sie die Marke schon gekauft? PNG aus der E-Mail der Deutschen Post oder dem Portokasse-Download, höchstens 300 KB – z. B. wenn der Brief neu erstellt werden muss.',
+                'Already bought the stamp? PNG from the Deutsche Post e-mail or the Portokasse download, at most 300 KB – e.g. when the letter has to be created again.',
+              )}
+            </span>
+          </label>
+          {uploadError && <p className="form-error">{uploadError}</p>}
         </>
       )}
     </section>

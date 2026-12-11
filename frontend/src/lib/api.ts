@@ -281,7 +281,8 @@ export function requestBulk(
   documents: (Invoice | Doc)[],
   signal?: AbortSignal,
 ): Promise<Blob> {
+  const sent = documents.map(forBackend)
   return kind === 'invoice'
-    ? requestBlob('/v1/invoices/bulk', { settings, invoices: documents }, signal)
-    : requestBlob('/v1/documents/bulk', { type: kind, settings, documents: documents }, signal)
+    ? requestBlob('/v1/invoices/bulk', { settings, invoices: sent }, signal)
+    : requestBlob('/v1/documents/bulk', { type: kind, settings, documents: sent }, signal)
 }

@@ -12,6 +12,8 @@ export function fixedZonesFor(design: Design): ZoneRect[] {
   return [
     senderHeader[design] ?? senderHeader.classic,
     { zone: 1, page: 1, x: 25, y: 250, w: 160, h: 35 },
-    { zone: 2, page: 1, x: 25, y: 45, w: 85, h: 47.4 },
+    // Address field from the 25 mm text margin (where the address lines start, like zones 3 and 4)
+    // to its right edge at 105 mm, where the franking mark ends
+    { zone: 2, page: 1, x: 25, y: 45, w: 80, h: 47.4 },
   ]
 }

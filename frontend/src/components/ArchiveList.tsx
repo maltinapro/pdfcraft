@@ -13,6 +13,8 @@ interface Props {
   onFollowUp: (entry: ArchiveEntry, target: DocKind) => void
   /** Renders the PDF again from the stored snapshot. */
   onRerender?: (entry: ArchiveEntry) => void
+  /** Saves a stamp PNG (bought elsewhere) with an issued document. */
+  onAttachStamp?: (entry: ArchiveEntry, file: File) => void
   onDelete?: (entry: ArchiveEntry) => void
   /** Selection mode (full list only): rows show a checkbox, a tap toggles. */
   selecting?: boolean
@@ -23,10 +25,12 @@ interface Props {
 }
 
 /** Issued documents as an M3 list: type icon, number, recipient · date, amount, status and an overflow menu. */
-export function ArchiveList({ entries, statuses, onFollowUp, onRerender, onDelete, selecting = false, selected = [], onToggle, onLongPress }: Props) {
+export function ArchiveList({ entries, statuses, onFollowUp, onRerender, onAttachStamp, onDelete, selecting = false, selected = [], onToggle, onLongPress }: Props) {
   useLang()
   const timer = useRef<number | null>(null)
   const suppressClick = useRef(false)
+  const stampInput = useRef<HTMLInputElement>(null)
+  const stampTarget = useRef<ArchiveEntry | null>(null)
   const money = (n: number) => n.toLocaleString(uiLocale(), { style: 'currency', currency: 'EUR' })
 
   const cancelPress = () => {
@@ -46,6 +50,19 @@ export function ArchiveList({ entries, statuses, onFollowUp, onRerender, onDelet
   }
 
   return (
+    <>
+    <input
+      ref={stampInput}
+      type="file"
+      accept="image/png"
+      hidden
+      aria-label={tr('Briefmarke (PNG)', 'Stamp (PNG)')}
+      onChange={(ev) => {
+        const file = ev.target.files?.[0]
+        if (file && stampTarget.current) onAttachStamp?.(stampTarget.current, file)
+        ev.target.value = ''
+      }}
+    />
     <ul className="doc-list">
       {entries.map((e) => {
         const label = docSpec(e.kind)?.label ?? e.kind
@@ -101,6 +118,16 @@ export function ArchiveList({ entries, statuses, onFollowUp, onRerender, onDelet
             {!selecting && (
               <Menu label={tr(`Aktionen für ${label} ${e.number}`, `Actions for ${label} ${e.number}`)}>
                 {onRerender && <MenuItem onClick={() => onRerender(e)}>{tr('PDF erneut erstellen', 'Create PDF again')}</MenuItem>}
+                {onAttachStamp && (
+                  <MenuItem
+                    onClick={() => {
+                      stampTarget.current = e
+                      stampInput.current?.click()
+                    }}
+                  >
+                    {e.stamp?.base64 ? tr('Briefmarke ersetzen …', 'Replace stamp …') : tr('Briefmarke hochladen …', 'Upload stamp …')}
+                  </MenuItem>
+                )}
                 {followUps.map((f) => (
                   <MenuItem key={f.to} onClick={() => onFollowUp(e, f.to)}>{f.label}</MenuItem>
                 ))}
@@ -111,5 +138,6 @@ export function ArchiveList({ entries, statuses, onFollowUp, onRerender, onDelet
         )
       })}
     </ul>
+    </>
   )
 }
