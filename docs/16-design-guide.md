@@ -283,7 +283,7 @@ Before E11 the two designs (*Classic*, *Modern Minimal*) differed only in title 
 
 ### 10.1 Invariants (all designs)
 
-- DIN 5008 Form B positions: margins 25/20/20 mm (left/right/bottom), header area up to 45 mm, address field 45–92.4 mm (85 mm wide, franking mark top right), fold marks at 105/210 mm, punch mark at 148.5 mm. These are also the fixed preview zones 1 and 2.
+- DIN 5008 Form B positions: margins 25/20/20 mm (left/right/bottom), header area up to 45 mm, address field 45–92.4 mm and 20–105 mm from the left edge (85 mm wide, franking mark top right), fold marks at 105/210 mm, punch mark at 148.5 mm. These are also the fixed preview zones 1 and 2.
 - Embedded fonts only from the bundled set; the user's `settings.font` wins over a design's typography (designs vary size, weight, spacing and color, not the font family).
 - User text only inside Typst string literals; PDF/A-3b; e-invoice XML attachment unchanged; watermark and signature behave the same.
 - Accent color legibility: when white text is placed on the accent, the template checks the contrast and switches to dark text if the accent is too light.
