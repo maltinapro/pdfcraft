@@ -8,6 +8,8 @@ import {
   type Invoice,
   type InvoiceItem,
   type Issue,
+  parsePostage,
+  type PostageStamp,
   newItem,
   type Settings,
   type StampInfo,
@@ -30,8 +32,8 @@ export interface ArchiveEntry {
   doc?: Doc
   /** Sender and design at issue time, without logo and signature (entries from older versions have none). */
   settings?: Omit<Settings, 'logo' | 'signature'>
-  /** Internetmarke that was printed on this document (used up; the image is not kept). */
-  stamp?: StampInfo
+  /** Internetmarke that was printed on this document; the image stays in the browser so the PDF can be created again. */
+  stamp?: StampInfo & { base64?: string }
 }
 
 const STORAGE_KEY = 'pdfcraft.archive'
@@ -41,17 +43,28 @@ export function grossTotal(items: InvoiceItem[]): number {
   return items.reduce((sum, i) => sum + i.quantity * i.price * (1 + i.taxRate / 100), 0)
 }
 
+/** The stamp image is dropped when it is not base64 or exceeds the size limit (e.g. an edited backup file). */
+function cleanStamp(entry: ArchiveEntry): ArchiveEntry {
+  const stamp = entry.stamp
+  if (!isObj(stamp) || stamp.base64 === undefined || parsePostage({ base64: stamp.base64 })) return entry
+  const { base64: _base64, ...info } = stamp
+  void _base64
+  return { ...entry, stamp: info }
+}
+
 export function validEntries(parsed: unknown): ArchiveEntry[] {
   if (!Array.isArray(parsed)) return []
-  return parsed.filter(
-    (e): e is ArchiveEntry =>
-      isObj(e) &&
-      typeof e.id === 'string' &&
-      typeof e.kind === 'string' &&
-      !!docSpec(e.kind) &&
-      isObj(e.kind === 'invoice' ? e.invoice : e.doc) &&
-      isObj((isObj(e.invoice) ? e.invoice : (e.doc as Record<string, unknown>)).recipient),
-  )
+  return parsed
+    .filter(
+      (e): e is ArchiveEntry =>
+        isObj(e) &&
+        typeof e.id === 'string' &&
+        typeof e.kind === 'string' &&
+        !!docSpec(e.kind) &&
+        isObj(e.kind === 'invoice' ? e.invoice : e.doc) &&
+        isObj((isObj(e.invoice) ? e.invoice : (e.doc as Record<string, unknown>)).recipient),
+    )
+    .map(cleanStamp)
 }
 
 export function loadArchive(): ArchiveEntry[] {
@@ -96,9 +109,20 @@ export function makeEntry(kind: DocKind, source: Invoice | Doc, settings: Settin
     total: priced ? Math.round(grossTotal(items) * 100) / 100 : null,
     issuedAt: new Date().toISOString(),
     settings: structuredClone(snapshotSettings) as Omit<Settings, 'logo' | 'signature'>,
-    ...(postage ? { stamp: { voucherId: postage.voucherId, productName: postage.productName, priceCents: postage.priceCents } } : {}),
+    ...(postage
+      ? { stamp: { voucherId: postage.voucherId, productName: postage.productName, priceCents: postage.priceCents, base64: postage.base64 } }
+      : {}),
     ...(kind === 'invoice' ? { invoice: snapshot as Invoice } : { doc: snapshot as Doc }),
   }
+}
+
+/** The document of an entry with its stamp image put back, ready for a render request. */
+export function documentWithStamp(entry: ArchiveEntry): Invoice | Doc {
+  const source = (entry.invoice ?? entry.doc)!
+  const stamp = entry.stamp
+  if (!stamp?.base64) return source
+  const postage: PostageStamp = { shopOrderId: '', boughtAt: '', ...stamp, base64: stamp.base64 }
+  return { ...source, postage }
 }
 
 /** `2026-007` -> `2026-008`; numbers without trailing digits stay unchanged. */

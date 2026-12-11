@@ -17,6 +17,7 @@ interface Props {
   statuses: Map<string, EntryStatus>
   onFollowUp: (entry: ArchiveEntry, target: DocKind) => void
   onRerender: (entry: ArchiveEntry) => void
+  onAttachStamp: (entry: ArchiveEntry, file: File) => void
   unsaved: number
   /** The sender no longer shows the example data. */
   companyDone: boolean
@@ -24,7 +25,7 @@ interface Props {
 }
 
 /** Start page: the invoice is one tap away, the other document types follow, then getting started and the latest documents. */
-export function Dashboard({ notice, onDismissNotice, archive, statuses, onFollowUp, onRerender, unsaved, companyDone, lastBackup }: Props) {
+export function Dashboard({ notice, onDismissNotice, archive, statuses, onFollowUp, onRerender, onAttachStamp, unsaved, companyDone, lastBackup }: Props) {
   useLang()
   const invoice = docSpec('invoice')
   const others = DOC_SPECS.filter((spec) => spec.kind !== 'invoice')
@@ -107,7 +108,7 @@ export function Dashboard({ notice, onDismissNotice, archive, statuses, onFollow
               text={tr('Sobald Sie ein PDF herunterladen, erscheint es hier – mit Stornieren und Folgebelegen.', 'Once you download a PDF it appears here – with cancel and follow-up documents.')}
             />
           ) : (
-            <ArchiveList entries={archive.slice(0, RECENT)} statuses={statuses} onFollowUp={onFollowUp} onRerender={onRerender} />
+            <ArchiveList entries={archive.slice(0, RECENT)} statuses={statuses} onFollowUp={onFollowUp} onRerender={onRerender} onAttachStamp={onAttachStamp} />
           )}
         </section>
       </main>

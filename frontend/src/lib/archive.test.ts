@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupBySettings, makeEntry } from './archive'
+import { documentWithStamp, groupBySettings, makeEntry, validEntries } from './archive'
 import { DEFAULT_SETTINGS, defaultDoc, defaultInvoice } from '@maltinapro/pdfcraft-editor'
 
 describe('archive designs', () => {
@@ -26,5 +26,31 @@ describe('archive designs', () => {
     }
 
     expect(groupBySettings([legacy], { ...DEFAULT_SETTINGS, design: 'modern-minimal' })[0].settings.design).toBe('classic')
+  })
+})
+
+describe('archive stamps', () => {
+  const stamp = { base64: 'iVBORw0KGgo=', voucherId: 'A0', shopOrderId: 'o1', productName: 'Kompaktbrief', priceCents: 180, boughtAt: '2026-12-11T00:00:00Z' }
+
+  it('keeps the stamp image so the PDF can be created again with it', () => {
+    const entry = makeEntry('letter', { ...defaultDoc('letter'), postage: stamp }, DEFAULT_SETTINGS)
+
+    expect(entry.stamp).toMatchObject({ voucherId: 'A0', base64: stamp.base64 })
+    expect(entry.doc).not.toHaveProperty('postage')
+    expect(documentWithStamp(entry)).toMatchObject({ postage: { base64: stamp.base64, priceCents: 180 } })
+  })
+
+  it('leaves documents without a stored image unchanged', () => {
+    const entry = makeEntry('letter', defaultDoc('letter'), DEFAULT_SETTINGS)
+
+    expect(documentWithStamp(entry)).not.toHaveProperty('postage')
+  })
+
+  it('drops an invalid stamp image when loading', () => {
+    const entry = makeEntry('letter', { ...defaultDoc('letter'), postage: { ...stamp, base64: 'not base64!' } }, DEFAULT_SETTINGS)
+    const [loaded] = validEntries([entry])
+
+    expect(loaded.stamp?.base64).toBeUndefined()
+    expect(loaded.stamp?.voucherId).toBe('A0')
   })
 })

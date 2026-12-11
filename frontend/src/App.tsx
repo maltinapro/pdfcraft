@@ -22,6 +22,7 @@ import {
   tr,
   useAutosave,
   useLang,
+  readStampFile,
   validateInvoice,
   zoneForField,
   ZONES,
@@ -30,6 +31,7 @@ import { RateLimitedError, fetchBulkMax, requestBulk, requestDocument, requestPd
 import {
   duplicateNumberIssue,
   clearArchive,
+  documentWithStamp,
   followUpDraft,
   incrementNumber,
   loadArchive,
@@ -115,9 +117,10 @@ function AppRoutes() {
     async (entry: ArchiveEntry) => {
       try {
         const snapshot = groupBySettings([entry], settings)[0].settings
+        const document = documentWithStamp(entry)
         const { blob } = entry.kind === 'invoice'
-          ? await requestPdf(snapshot, entry.invoice!)
-          : await requestDocument(entry.kind, snapshot, entry.doc!)
+          ? await requestPdf(snapshot, document as Invoice)
+          : await requestDocument(entry.kind, snapshot, document as Doc)
         downloadBlob(blob, `${entry.kind}-${entry.number.replace(/[^\w.-]+/g, '_') || tr('neu', 'new')}.pdf`)
       } catch (e) {
         setNotice(friendlyError(e))
@@ -125,6 +128,22 @@ function AppRoutes() {
     },
     [settings],
   )
+
+  // A stamp bought elsewhere (Deutsche Post e-mail) is attached to an issued document, so its PDF can be created again with it
+  const attachStamp = useCallback(async (entry: ArchiveEntry, file: File) => {
+    try {
+      const { base64, voucherId, productName, priceCents } = await readStampFile(file)
+      setArchive((current) => current.map((e) => (e.id === entry.id ? { ...e, stamp: { voucherId, productName, priceCents, base64 } } : e)))
+      setNotice(
+        tr(
+          `Briefmarke bei ${entry.number} gespeichert. „PDF erneut erstellen“ enthält sie jetzt.`,
+          `Stamp saved with ${entry.number}. “Create PDF again” now includes it.`,
+        ),
+      )
+    } catch (e) {
+      setNotice(friendlyError(e))
+    }
+  }, [])
 
   // Cancels a running bulk download (rate-limit waits included) when the app unmounts
   const bulkAbort = useRef<AbortController | null>(null)
@@ -145,7 +164,7 @@ function AppRoutes() {
         })),
       )
       for (const [index, part] of parts.entries()) {
-        const documents = part.entries.map((e) => (e.invoice ?? e.doc)!)
+        const documents = part.entries.map(documentWithStamp)
         let blob: Blob
         // Every document costs one rate-limit unit: wait for the bucket to refill between the parts
         for (let attempt = 0; ; attempt++) {
@@ -281,6 +300,7 @@ function AppRoutes() {
         statuses={statuses}
         onFollowUp={followUp}
         onRerender={(entry) => void rerender(entry)}
+        onAttachStamp={(entry, file) => void attachStamp(entry, file)}
         onBulk={bulk}
         onDeleteEntries={(ids) => setArchive((a) => a.filter((e) => !ids.includes(e.id)))}
         unsaved={unsaved}
@@ -347,6 +367,7 @@ function AppRoutes() {
         statuses={statuses}
         onFollowUp={followUp}
         onRerender={(entry) => void rerender(entry)}
+        onAttachStamp={(entry, file) => void attachStamp(entry, file)}
         unsaved={unsaved}
         companyDone={!hasExampleSender(settings)}
         lastBackup={lastBackup}
