@@ -12,6 +12,7 @@ export function fixedZonesFor(design: Design): ZoneRect[] {
   return [
     senderHeader[design] ?? senderHeader.classic,
     { zone: 1, page: 1, x: 25, y: 250, w: 160, h: 35 },
-    { zone: 2, page: 1, x: 25, y: 45, w: 85, h: 47.4 },
+    // DIN 5008 address field: 20-105 mm (the address lines start at the 25 mm text margin)
+    { zone: 2, page: 1, x: 20, y: 45, w: 85, h: 47.4 },
   ]
 }

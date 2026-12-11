@@ -253,25 +253,25 @@ export function PostageSection({ postage, onChange }: Props) {
               </button>
             </form>
           )}
-          <div className="postage-upload">
-            <Field label={tr('Bereits gekaufte Marke hochladen (PNG)', 'Upload a stamp you already bought (PNG)')}>
-              <input type="file" accept="image/png" onChange={(e) => {
+          <label className="logo-upload postage-upload">
+            <span className="btn">{tr('Gekaufte Marke hochladen …', 'Upload bought stamp …')}</span>
+            <input
+              type="file"
+              hidden
+              accept="image/png"
+              onChange={(e) => {
                 void upload(e.target.files?.[0])
                 e.target.value = ''
-              }} />
-            </Field>
+              }}
+            />
             <span className="field-hint">
               {tr(
-                'Die Marke aus der E-Mail der Deutschen Post oder dem Portokasse-Download, z. B. wenn der Brief neu erstellt werden muss.',
-                'The stamp from the Deutsche Post e-mail or the Portokasse download, e.g. when the letter has to be created again.',
+                'Haben Sie die Marke schon gekauft? PNG aus der E-Mail der Deutschen Post oder dem Portokasse-Download, höchstens 300 KB – z. B. wenn der Brief neu erstellt werden muss.',
+                'Already bought the stamp? PNG from the Deutsche Post e-mail or the Portokasse download, at most 300 KB – e.g. when the letter has to be created again.',
               )}
             </span>
-            {uploadError && (
-              <div className="postage-error" role="alert">
-                {uploadError}
-              </div>
-            )}
-          </div>
+          </label>
+          {uploadError && <p className="form-error">{uploadError}</p>}
         </>
       )}
     </section>

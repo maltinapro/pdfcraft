@@ -344,6 +344,7 @@
 .postage-stamp { display: flex; gap: 12px; align-items: center; }
 
 .postage-stamp img { width: 96px; height: auto; flex: none; border: 1px solid var(--border-soft); border-radius: 6px; background: var(--color-white); }
+.app-editor .postage-stamp .field-hint { padding: 0; }
 
 .postage-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 

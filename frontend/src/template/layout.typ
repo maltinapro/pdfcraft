@@ -6,7 +6,7 @@
 // escaped there). The look is chosen by `settings.design`: every design is one dictionary of tokens
 // (see `designs` below) that the layout functions read, so the document types cannot drift apart.
 // DIN 5008 Form B positions are the same in every design: margins 25/20/20 mm, header up to 45 mm,
-// address field 45-92.4 mm (starting 20 mm from the left edge), fold marks (105 / 210 mm) and punch
+// address field 45-92.4 mm (20-105 mm from the left edge, address lines on the 25 mm margin), fold marks (105 / 210 mm) and punch
 // mark (148.5 mm). The report has no address field or marks: margins 20/15/15/20 mm, optional
 // landscape, page numbers in the footer.
 {% set d = invoice or doc %}{% set is_report = doc and doc.kind == "report" %}{% set intro = settings.intro if invoice else doc.intro %}{% set closing = settings.closing if invoice else doc.closing %}{% if pay and pay.qr %}#import "@preview/sepay:0.1.1": epc-qr-code
@@ -208,12 +208,14 @@
   ))
 }
 
-// Address field (85 mm wide, 45-92.4 mm); the franking mark (Internetmarke) sits in its top right
-// corner and the recipient starts below it. `info` is the DIN information block right of it.
+// Address field (85 mm wide, 45-92.4 mm, 20-105 mm from the left edge, DIN 5008 Form B / DL window).
+// The address lines stay on the 25 mm text margin; the franking mark (Internetmarke) sits in the top
+// right corner of the field (ending at 105 mm) and the recipient starts below it. `info` is the DIN
+// information block right of it.
 #let address-height = {% if d.postage %}calc.max(47.4mm, {{ d.postage.heightMm }}mm + 20mm){% else %}47.4mm{% endif %}
 #let address-lines = [
-  {% if d.postage %}#place(top + left, dx: 85mm - {{ d.postage.widthMm }}mm, image("{{ assets.postage }}", width: {{ d.postage.widthMm }}mm, alt: "Frankiervermerk"))
-  #box(width: 83mm - {{ d.postage.widthMm }}mm, text(7pt, underline[#"{{ settings.sender.name }}", #"{{ settings.sender.address }}", #"{{ settings.sender.city }}"])) \
+  {% if d.postage %}#place(top + left, dx: 80mm - {{ d.postage.widthMm }}mm, image("{{ assets.postage }}", width: {{ d.postage.widthMm }}mm, alt: "Frankiervermerk"))
+  #box(width: 78mm - {{ d.postage.widthMm }}mm, text(7pt, underline[#"{{ settings.sender.name }}", #"{{ settings.sender.address }}", #"{{ settings.sender.city }}"])) \
   #v(1mm + calc.max(0mm, {{ d.postage.heightMm }}mm - 3.5mm))
   {% else %}#text(7pt, underline[#"{{ settings.sender.name }}", #"{{ settings.sender.address }}", #"{{ settings.sender.city }}"]) \
   #v(1mm)
@@ -221,12 +223,11 @@
   #"{{ d.recipient.address }}" \
   #"{{ d.recipient.city }}"
 ]
-// The field starts 20 mm from the left edge (DIN 5008 Form B, window of a DL envelope), 5 mm left of
-// the text margin; moving it keeps the information block at 125 mm.
+// The information block starts at 125 mm.
 #let address-block(info: none) = block(height: address-height, width: 100%, if info == none {
-  move(dx: -5mm, address-lines)
+  address-lines
 } else {
-  grid(columns: (85mm, 1fr), column-gutter: 15mm, move(dx: -5mm, address-lines), info)
+  grid(columns: (85mm, 1fr), column-gutter: 15mm, address-lines, info)
 })
 
 // Small label/value pairs: a 3-column grid below the address (classic), tinted chips (contrast) or
