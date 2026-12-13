@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="frontend/public/logo-wide.png" alt="digitalrechnung.jetzt" width="360" />
+  <img src="frontend/public/logo.svg" alt="digitalrechnung.jetzt" width="420" />
 </p>
 
 # PDFCraft — Visual PDF Template Builder

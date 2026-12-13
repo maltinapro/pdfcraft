@@ -11,7 +11,7 @@ A two-sided flyer for https://digitalrechnung.jetzt/, written in Typst like the 
 | `flyer-a4-vorschau.pdf` | Same pages at trim size, without bleed (for screens) |
 | `flyer.typ` | Source |
 | `maltina-logo.svg` | maltina.pro company logo, unchanged copy of `assets/logo.svg` from the private repository `maltinapro/homepage`; `anschreiben.typ` drops its dark corner paths (only visible on the website's dark background) |
-| `mascot.svg` | Mascot from `frontend/public/logo.svg` without sticker outline and wordmark (paths 5–14); `flyer.typ` draws its outline white on the dark back |
+| `mascot.svg` | Mascot from `frontend/public/logo.svg` without sticker outline and wordmark (group `mascot`); `flyer.typ` draws its outline white on the dark back |
 | `factur-x-excerpt.xml` | XML shown on the back (shortened, comments added) |
 | `invoice-request.json` | Request that produced the original XML (`POST /v1/invoices`) |
 | `xml.tmTheme` | Syntax colours for the XML |
