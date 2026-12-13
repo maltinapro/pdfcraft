@@ -5,16 +5,18 @@ import { PostageSection } from './PostageSection'
 import { tr, useLang } from '../lib/i18n'
 import type { Doc, DocSpec } from '../lib/documents'
 import type { ZoneId } from '../lib/documents'
+import type { VatScheme } from '../lib/types'
 
 interface Props {
   spec: DocSpec
   doc: Doc
   onChange: (doc: Doc) => void
   zone: ZoneId
+  vatScheme?: VatScheme
 }
 
 /** Generic form for all non-invoice documents, built from the type's `DocSpec`. */
-export function DocumentForm({ spec, doc, onChange, zone }: Props) {
+export function DocumentForm({ spec, doc, onChange, zone, vatScheme }: Props) {
   useLang()
   const set = <K extends keyof Doc>(key: K, value: Doc[K]) => onChange({ ...doc, [key]: value })
   const setRecipient = (key: keyof Doc['recipient'], value: string) =>
@@ -89,6 +91,7 @@ export function DocumentForm({ spec, doc, onChange, zone }: Props) {
           onChange={(items) => set('items', items)}
           prices={spec.items === 'priced'}
           hint={spec.itemsHint}
+          vatScheme={vatScheme}
         />
       )}
 

@@ -31,6 +31,36 @@ pub(crate) const PROFILES: &[&str] = &["en16931", "xrechnung"];
 pub(crate) const DESIGNS: &[&str] = &["classic", "modern-minimal", "contrast"];
 pub(crate) const FOOTER_MODES: &[&str] = &["free", "structured"];
 pub(crate) const TAX_RATES: &[i64] = &[19, 7, 0];
+/// `regular`: VAT per item; `small-business`: no VAT on the whole document (§ 19 UStG).
+pub(crate) const VAT_SCHEMES: &[&str] = &["regular", "small-business"];
+/// VAT treatment of an item: `standard` (19 / 7 %), `exempt` (§ 4 UStG), `reverse-charge` (§ 13b UStG).
+pub(crate) const TAX_CATEGORIES: &[&str] = &["standard", "exempt", "reverse-charge"];
+/// Default VAT notes in the document language, used when the request leaves a note out.
+/// The § 13b note follows § 14a Abs. 5 UStG, the § 19 note § 34a Nr. 5 UStDV.
+pub(crate) struct VatNotes {
+    pub exemption: &'static str,
+    pub reverse_charge: &'static str,
+    pub small_business: &'static str,
+}
+pub(crate) const VAT_NOTES_DE: VatNotes = VatNotes {
+    exemption: "Steuerfrei nach § 4 UStG",
+    reverse_charge: "Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG)",
+    small_business: "Für diese Leistung gilt die Steuerbefreiung für Kleinunternehmer (§ 19 UStG).",
+};
+pub(crate) const VAT_NOTES_EN: VatNotes = VatNotes {
+    exemption: "VAT exempt under § 4 UStG",
+    reverse_charge: "Reverse charge: the recipient is liable for the VAT (§ 13b UStG)",
+    small_business: "This supply is exempt from VAT under the small business scheme (§ 19 UStG).",
+};
+
+/// The default VAT notes for the document language (`settings.locale`).
+pub(crate) fn default_vat_notes(s: &Settings) -> &'static VatNotes {
+    if s.locale.as_deref() == Some("en-de") {
+        &VAT_NOTES_EN
+    } else {
+        &VAT_NOTES_DE
+    }
+}
 
 const MAX_NUMBER: f64 = 1e9;
 pub(crate) const MAX_ITEMS: usize = 500;
@@ -135,9 +165,32 @@ pub struct Settings {
     /// Payment term in days (whole number from 0 to 365).
     #[schema(value_type = Option<i64>, default = 14, minimum = 0, maximum = 365)]
     pub payment_days: Option<f64>,
-    /// Reason printed and sent in the e-invoice for items with a tax rate of 0 %.
+    /// Note printed and sent in the e-invoice for `exempt` items (tax category E), e.g. the
+    /// § 4 UStG provision that applies. The default depends on `locale`
+    /// (`VAT exempt under § 4 UStG` for `en-de`).
     #[schema(default = "Steuerfrei nach § 4 UStG", max_length = 200)]
     pub exemption_reason: Option<String>,
+    /// `regular` charges VAT per item. `small-business` (§ 19 UStG) charges no VAT on the
+    /// whole document: the items' `taxRate`/`taxCategory` are ignored, every line is
+    /// tax category E with `smallBusinessReason` as the exemption reason.
+    #[schema(default = "regular")]
+    pub vat_scheme: Option<String>,
+    /// Note printed and sent in the e-invoice for `reverse-charge` items (tax category AE);
+    /// required when such an item is present. The default depends on `locale`
+    /// (`Reverse charge: the recipient is liable for the VAT (§ 13b UStG)` for `en-de`).
+    #[schema(
+        default = "Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG)",
+        max_length = 200
+    )]
+    pub reverse_charge_reason: Option<String>,
+    /// Note printed and sent in the e-invoice under the `small-business` scheme; required then.
+    /// The default depends on `locale` (`This supply is exempt from VAT under the small
+    /// business scheme (§ 19 UStG).` for `en-de`).
+    #[schema(
+        default = "Für diese Leistung gilt die Steuerbefreiung für Kleinunternehmer (§ 19 UStG).",
+        max_length = 200
+    )]
+    pub small_business_reason: Option<String>,
     pub bank: Bank,
     /// Attach the e-invoice XML to the PDF.
     #[schema(default = true)]
@@ -184,9 +237,14 @@ pub struct Item {
     /// Net unit price in euro (between -1e9 and 1e9).
     #[schema(required = true, minimum = -1e9, maximum = 1e9)]
     pub price: f64,
-    /// Tax rate in percent.
+    /// Tax rate in percent: 19 or 7 for `standard` items (default 19), 0 for `exempt` and
+    /// `reverse-charge` items (default 0).
     #[schema(value_type = Option<i64>, default = 19)]
     pub tax_rate: Option<f64>,
+    /// VAT treatment: `standard`, `exempt` (§ 4 UStG, tax category E) or `reverse-charge`
+    /// (§ 13b UStG, tax category AE). Without it a rate of 0 % means `exempt`, any other
+    /// rate `standard`. Ignored under `settings.vatScheme = small-business`.
+    pub tax_category: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, Default, ToSchema)]
@@ -377,6 +435,7 @@ pub fn check_settings(s: &Settings, e: &mut Errors) -> CheckedSettings {
     };
     let sender = &s.sender;
     let bank = &s.bank;
+    let notes = default_vat_notes(s);
     let data = json!({
         "accentColor": accent,
         "font": one_of(e, "settings.font", s.font.as_ref(), FONTS, FONTS[0]),
@@ -391,7 +450,22 @@ pub fn check_settings(s: &Settings, e: &mut Errors) -> CheckedSettings {
         "exemptionReason": text(
             e,
             "settings.exemptionReason",
-            s.exemption_reason.as_deref().unwrap_or("Steuerfrei nach § 4 UStG"),
+            s.exemption_reason.as_deref().unwrap_or(notes.exemption),
+            MAX_SHORT,
+            false,
+        ),
+        "vatScheme": one_of(e, "settings.vatScheme", s.vat_scheme.as_ref(), VAT_SCHEMES, VAT_SCHEMES[0]),
+        "reverseChargeReason": text(
+            e,
+            "settings.reverseChargeReason",
+            s.reverse_charge_reason.as_deref().unwrap_or(notes.reverse_charge),
+            MAX_SHORT,
+            false,
+        ),
+        "smallBusinessReason": text(
+            e,
+            "settings.smallBusinessReason",
+            s.small_business_reason.as_deref().unwrap_or(notes.small_business),
             MAX_SHORT,
             false,
         ),
@@ -422,6 +496,77 @@ pub fn check_settings(s: &Settings, e: &mut Errors) -> CheckedSettings {
         data,
         logo: s.logo.as_ref().map(|l| l.base64.clone()),
         signature: check_signature(s.signature.as_ref(), e),
+    }
+}
+
+/// Tax category and rate of an item (`ip` is its path). Without `taxCategory` a rate of 0 means
+/// `exempt`, any other rate `standard`; the rate defaults to 19 for `standard` and must be 0 for
+/// `exempt` and `reverse-charge` items.
+pub(crate) fn check_item_tax(item: &Item, ip: &str, e: &mut Errors) -> (&'static str, i64) {
+    let rate = match item.tax_rate {
+        None => None,
+        Some(t) if t.fract() == 0.0 && TAX_RATES.contains(&(t as i64)) => Some(t as i64),
+        Some(_) => {
+            e.add(&format!("{ip}.taxRate"), "must be one of: 19, 7, 0");
+            None
+        }
+    };
+    let derived = if rate == Some(0) {
+        "exempt"
+    } else {
+        "standard"
+    };
+    let category = match item.tax_category.as_deref() {
+        None => derived,
+        Some(c) => match TAX_CATEGORIES.iter().find(|allowed| **allowed == c) {
+            Some(allowed) => allowed,
+            None => {
+                e.add(
+                    &format!("{ip}.taxCategory"),
+                    &format!("must be one of: {}", TAX_CATEGORIES.join(", ")),
+                );
+                derived
+            }
+        },
+    };
+    match (category, rate) {
+        ("standard", Some(0)) => {
+            e.add(
+                &format!("{ip}.taxRate"),
+                "must be 19 or 7 for standard items",
+            );
+            ("standard", 19)
+        }
+        ("standard", rate) => ("standard", rate.unwrap_or(19)),
+        (category, Some(rate)) if rate != 0 => {
+            e.add(
+                &format!("{ip}.taxRate"),
+                "must be 0 for exempt and reverse-charge items",
+            );
+            (category, 0)
+        }
+        (category, _) => (category, 0),
+    }
+}
+
+/// The VAT notes the PDF must print: the § 19 UStG note under the small-business scheme, otherwise
+/// the § 13b UStG note when an item is `reverse-charge`. Only for documents with prices.
+pub(crate) fn check_vat_notes<'a>(
+    s: &Settings,
+    items: impl IntoIterator<Item = &'a Item>,
+    e: &mut Errors,
+) {
+    let blank = |value: &Option<String>| value.as_deref().is_some_and(|v| v.trim().is_empty());
+    if s.vat_scheme.as_deref() == Some("small-business") {
+        if blank(&s.small_business_reason) {
+            e.add("settings.smallBusinessReason", "is required");
+        }
+    } else if blank(&s.reverse_charge_reason)
+        && items
+            .into_iter()
+            .any(|item| check_item_tax(item, "", &mut Errors::default()).0 == "reverse-charge")
+    {
+        e.add("settings.reverseChargeReason", "is required");
     }
 }
 
@@ -503,20 +648,14 @@ pub fn check_invoice(inv: &Invoice, path: &str, e: &mut Errors) -> JsonValue {
         .enumerate()
         .map(|(i, item)| {
             let ip = format!("{path}.items[{i}]");
-            let tax_rate = match item.tax_rate {
-                None => 19,
-                Some(t) if t.fract() == 0.0 && TAX_RATES.contains(&(t as i64)) => t as i64,
-                Some(_) => {
-                    e.add(&format!("{ip}.taxRate"), "must be one of: 19, 7, 0");
-                    19
-                }
-            };
+            let (tax_category, tax_rate) = check_item_tax(item, &ip, e);
             json!({
                 "description": text(e, &format!("{ip}.description"), &item.description, MAX_LONG, true),
                 "price": number(e, &format!("{ip}.price"), item.price),
                 "quantity": number(e, &format!("{ip}.quantity"), item.quantity),
                 "unit": one_of(e, &format!("{ip}.unit"), item.unit.as_ref(), UNITS, "pcs"),
                 "taxRate": tax_rate,
+                "taxCategory": tax_category,
             })
         })
         .collect();

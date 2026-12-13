@@ -6,7 +6,9 @@
 //! (quantities and unit prices are rounded to 4 decimals, line totals and taxes
 //! to cents, half away from zero), never with floats.
 
-use crate::invoice::{escape, valid_date, Invoice, Item, Settings};
+use crate::invoice::{
+    check_item_tax, default_vat_notes, escape, valid_date, Errors, Invoice, Item, Settings,
+};
 use serde_json::{json, Value};
 
 mod format;
@@ -134,19 +136,164 @@ fn split_city(city: &str) -> (Option<&str>, &str) {
     }
 }
 
+/// EN 16931 VAT category of a line (BT-151).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Category {
+    /// `S`: 19 or 7 %.
+    Standard,
+    /// `E`: exempt under § 4 UStG, or every line under the small-business scheme (§ 19 UStG).
+    Exempt,
+    /// `AE`: reverse charge, the customer owes the VAT (§ 13b UStG).
+    ReverseCharge,
+}
+
+impl Category {
+    fn code(self) -> &'static str {
+        match self {
+            Category::Standard => "S",
+            Category::Exempt => "E",
+            Category::ReverseCharge => "AE",
+        }
+    }
+}
+
+/// Whether the seller uses the small-business scheme (§ 19 UStG): no VAT on the whole document.
+pub(crate) fn small_business(raw: &Settings) -> bool {
+    raw.vat_scheme.as_deref() == Some("small-business")
+}
+
+/// VAT category and rate of an already validated item (see `check_item_tax`).
+fn treatment(small_business: bool, item: &Item) -> (Category, i64) {
+    if small_business {
+        return (Category::Exempt, 0);
+    }
+    match check_item_tax(item, "", &mut Errors::default()) {
+        ("exempt", _) => (Category::Exempt, 0),
+        ("reverse-charge", _) => (Category::ReverseCharge, 0),
+        (_, rate) => (Category::Standard, rate),
+    }
+}
+
 struct Line<'a> {
     item: &'a Item,
     unit: &'static Unit,
     qty: i128,
     price: i128,
+    cat: Category,
     rate: i64,
     net: i128,
 }
 
 struct TaxGroup {
+    cat: Category,
     rate: i64,
     basis: i128,
     tax: i128,
+}
+
+fn lines_of(items: &[Item], small_business: bool, negate: bool) -> Vec<Line<'_>> {
+    let sign = if negate { -1 } else { 1 };
+    items
+        .iter()
+        .map(|item| {
+            let key = item.unit.as_deref().unwrap_or("pcs");
+            let unit = UNITS.iter().find(|u| u.key == key).unwrap_or(&UNITS[0]);
+            let (qty, price) = (fixed(item.quantity) * sign, fixed(item.price));
+            let (cat, rate) = treatment(small_business, item);
+            Line {
+                item,
+                unit,
+                qty,
+                price,
+                cat,
+                rate,
+                net: div_round(qty * price, 1_000_000),
+            }
+        })
+        .collect()
+}
+
+/// One group per VAT category and rate, in the order of their first line.
+fn tax_groups(lines: &[Line]) -> Vec<TaxGroup> {
+    let mut groups: Vec<TaxGroup> = Vec::new();
+    for line in lines {
+        match groups
+            .iter_mut()
+            .find(|g| g.cat == line.cat && g.rate == line.rate)
+        {
+            Some(g) => g.basis += line.net,
+            None => groups.push(TaxGroup {
+                cat: line.cat,
+                rate: line.rate,
+                basis: line.net,
+                tax: 0,
+            }),
+        }
+    }
+    for g in &mut groups {
+        g.tax = if g.cat == Category::Standard {
+            div_round(g.basis * g.rate as i128, 100)
+        } else {
+            0
+        };
+    }
+    groups
+}
+
+/// Whether the lines use more than one VAT category: then every rate shows its category letter.
+fn mixed(groups: &[TaxGroup]) -> bool {
+    groups.iter().any(|g| g.cat != groups[0].cat)
+}
+
+/// Display text of a line's rate, with the category letter when categories are mixed.
+fn tax_text(line: &Line, mixed: bool) -> String {
+    if mixed {
+        format!("{}\u{a0}% {}", line.rate, line.cat.code())
+    } else {
+        format!("{}\u{a0}%", line.rate)
+    }
+}
+
+/// The `totals` template data: net, gross, one entry per taxed rate, which VAT notes to print
+/// and the legend of the category letters.
+fn totals_data(english: bool, groups: &[TaxGroup], net: i128, small_business: bool) -> Value {
+    let tax: i128 = groups.iter().map(|g| g.tax).sum();
+    let has = |cat: Category| groups.iter().any(|g| g.cat == cat);
+    let legend: Vec<&str> = [
+        (
+            Category::Standard,
+            "S = steuerpflichtig",
+            "S = standard rate",
+        ),
+        (Category::Exempt, "E = steuerbefreit", "E = exempt"),
+        (
+            Category::ReverseCharge,
+            "AE = Steuerschuldnerschaft des Leistungsempfängers",
+            "AE = reverse charge",
+        ),
+    ]
+    .into_iter()
+    .filter(|(cat, _, _)| has(*cat))
+    .map(|(_, de, en)| if english { en } else { de })
+    .collect();
+    json!({
+        "net": format!("{}{NBSP}€", money(net)),
+        "gross": format!("{}{NBSP}€", money(net + tax)),
+        "taxes": groups.iter().filter(|g| g.cat == Category::Standard).map(|g| json!({
+            "rate": format!("{}\u{a0}%", g.rate),
+            "cat": g.cat.code(),
+            "amount": format!("{}{NBSP}€", money(g.tax)),
+        })).collect::<Vec<_>>(),
+        "exempt": has(Category::Exempt) && !small_business,
+        "reverseCharge": has(Category::ReverseCharge),
+        "smallBusiness": small_business,
+        "mixed": mixed(groups),
+        "legend": format!(
+            "{}: {}",
+            if english { "Tax category" } else { "Steuerkategorie" },
+            legend.join(", ")
+        ),
+    })
 }
 
 pub struct Xml {
@@ -222,40 +369,18 @@ fn electronic_address_element(out: &mut String, address: &Option<(&'static str, 
 /// Fills the display texts (`pos`, `qty`, `price`, `tax`, `net`) of already validated items and the
 /// `totals` of a non-invoice document (offer, order, credit note, ...). `negate` shows quantities
 /// and amounts with a negative sign (credit note). No XML is produced.
-pub fn describe_items(english: bool, items: &[Item], negate: bool, doc: &mut Value) {
-    let lines: Vec<Line> = items
-        .iter()
-        .map(|item| {
-            let key = item.unit.as_deref().unwrap_or("pcs");
-            let unit = UNITS.iter().find(|u| u.key == key).unwrap_or(&UNITS[0]);
-            let sign = if negate { -1 } else { 1 };
-            let (qty, price) = (fixed(item.quantity) * sign, fixed(item.price));
-            Line {
-                item,
-                unit,
-                qty,
-                price,
-                rate: item.tax_rate.unwrap_or(19.0) as i64,
-                net: div_round(qty * price, 1_000_000),
-            }
-        })
-        .collect();
-    let mut groups: Vec<TaxGroup> = Vec::new();
-    for line in &lines {
-        match groups.iter_mut().find(|g| g.rate == line.rate) {
-            Some(g) => g.basis += line.net,
-            None => groups.push(TaxGroup {
-                rate: line.rate,
-                basis: line.net,
-                tax: 0,
-            }),
-        }
-    }
-    for g in &mut groups {
-        g.tax = div_round(g.basis * g.rate as i128, 100);
-    }
+pub fn describe_items(
+    english: bool,
+    raw: &Settings,
+    items: &[Item],
+    negate: bool,
+    doc: &mut Value,
+) {
+    let small_business = small_business(raw);
+    let lines = lines_of(items, small_business, negate);
+    let groups = tax_groups(&lines);
+    let mixed = mixed(&groups);
     let net: i128 = lines.iter().map(|l| l.net).sum();
-    let tax: i128 = groups.iter().map(|g| g.tax).sum();
     if let Some(list) = doc["items"].as_array_mut() {
         for (i, (item, line)) in list.iter_mut().zip(&lines).enumerate() {
             let unit = if line.qty.abs() == 10_000 {
@@ -272,19 +397,11 @@ pub fn describe_items(english: bool, items: &[Item], negate: bool, doc: &mut Val
             item["pos"] = json!((i + 1).to_string());
             item["qty"] = json!(format!("{}{NBSP}{unit}", decimal(line.qty, 0, true)));
             item["price"] = json!(format!("{}{NBSP}€", decimal(line.price, 2, true)));
-            item["tax"] = json!(format!("{}\u{a0}%", line.rate));
+            item["tax"] = json!(tax_text(line, mixed));
             item["net"] = json!(format!("{}{NBSP}€", money(line.net)));
         }
     }
-    doc["totals"] = json!({
-        "net": format!("{}{NBSP}€", money(net)),
-        "gross": format!("{}{NBSP}€", money(net + tax)),
-        "taxes": groups.iter().filter(|g| g.rate != 0).map(|g| json!({
-            "rate": format!("{}\u{a0}%", g.rate),
-            "amount": format!("{}{NBSP}€", money(g.tax)),
-        })).collect::<Vec<_>>(),
-        "exempt": groups.iter().any(|g| g.rate == 0),
-    });
+    doc["totals"] = totals_data(english, &groups, net, small_business);
 }
 
 /// Template data of the payment block (`pay`): total, due date and the bank account, with whether
@@ -338,51 +455,32 @@ pub fn prepare(
         .as_deref()
         .and_then(valid_date)
         .unwrap_or_else(|| add_days(date, days));
-    let reason = raw
-        .exemption_reason
+    let small_business = small_business(raw);
+    let notes = default_vat_notes(raw);
+    // exemption reason (BT-120) of category E, and of AE
+    let exempt_reason = if small_business {
+        raw.small_business_reason
+            .as_deref()
+            .unwrap_or(notes.small_business)
+    } else {
+        raw.exemption_reason.as_deref().unwrap_or(notes.exemption)
+    }
+    .trim();
+    let reverse_charge_reason = raw
+        .reverse_charge_reason
         .as_deref()
-        .unwrap_or("Steuerfrei nach § 4 UStG")
+        .unwrap_or(notes.reverse_charge)
         .trim();
 
-    let lines: Vec<Line> = inv
-        .items
-        .iter()
-        .map(|item| {
-            let key = item.unit.as_deref().unwrap_or("pcs");
-            let unit = UNITS.iter().find(|u| u.key == key).unwrap_or(&UNITS[0]);
-            let (qty, price) = (fixed(item.quantity), fixed(item.price));
-            Line {
-                item,
-                unit,
-                qty,
-                price,
-                rate: item.tax_rate.unwrap_or(19.0) as i64,
-                net: div_round(qty * price, 1_000_000),
-            }
-        })
-        .collect();
-
-    let mut groups: Vec<TaxGroup> = Vec::new();
-    for line in &lines {
-        match groups.iter_mut().find(|g| g.rate == line.rate) {
-            Some(g) => g.basis += line.net,
-            None => groups.push(TaxGroup {
-                rate: line.rate,
-                basis: line.net,
-                tax: 0,
-            }),
-        }
-    }
-    for g in &mut groups {
-        g.tax = div_round(g.basis * g.rate as i128, 100);
-    }
+    let lines = lines_of(&inv.items, small_business, false);
+    let groups = tax_groups(&lines);
     let net: i128 = lines.iter().map(|l| l.net).sum();
     let tax: i128 = groups.iter().map(|g| g.tax).sum();
     let gross = net + tax;
-    let has_exempt = groups.iter().any(|g| g.rate == 0);
-    // the tax category letter is only shown when taxable and exempt items are mixed
-    let mixed = has_exempt && groups.iter().any(|g| g.rate != 0);
-    let category = |rate: i64| if rate == 0 { "E" } else { "S" };
+    let has_exempt = groups.iter().any(|g| g.cat == Category::Exempt);
+    let has_reverse_charge = groups.iter().any(|g| g.cat == Category::ReverseCharge);
+    // the tax category letter is only shown when the categories are mixed
+    let mixed = mixed(&groups);
 
     if let Some(items) = invoice_json["items"].as_array_mut() {
         for (i, (item, line)) in items.iter_mut().zip(&lines).enumerate() {
@@ -400,11 +498,7 @@ pub fn prepare(
             item["pos"] = json!((i + 1).to_string());
             item["qty"] = json!(format!("{}{NBSP}{unit}", decimal(line.qty, 0, true)));
             item["price"] = json!(format!("{}{NBSP}€", decimal(line.price, 2, true)));
-            item["tax"] = json!(if mixed {
-                format!("{}\u{a0}% {}", line.rate, category(line.rate))
-            } else {
-                format!("{}\u{a0}%", line.rate)
-            });
+            item["tax"] = json!(tax_text(line, mixed));
             item["net"] = json!(format!("{}{NBSP}€", money(line.net)));
         }
     }
@@ -420,17 +514,7 @@ pub fn prepare(
         .map(german_date)
         .map_or(Value::Null, |v| json!(v));
     invoice_json["dueDateText"] = json!(german_date(due));
-    invoice_json["totals"] = json!({
-        "net": format!("{}{NBSP}€", money(net)),
-        "gross": format!("{}{NBSP}€", money(gross)),
-        "taxes": groups.iter().filter(|g| g.rate != 0).map(|g| json!({
-            "rate": format!("{}\u{a0}%", g.rate),
-            "cat": category(g.rate),
-            "amount": format!("{}{NBSP}€", money(g.tax)),
-        })).collect::<Vec<_>>(),
-        "exempt": has_exempt,
-        "mixed": mixed,
-    });
+    invoice_json["totals"] = totals_data(english, &groups, net, small_business);
 
     let sender = &raw.sender;
     let bank = &raw.bank;
@@ -461,8 +545,19 @@ pub fn prepare(
     if sender_vat.is_empty() && sender_tax_nr.is_empty() {
         problems.push("seller VAT id or tax number is missing (BR-S-02, BR-E-02)".into());
     }
-    if has_exempt && reason.is_empty() {
+    if has_exempt && exempt_reason.is_empty() {
         problems.push("exemption reason is missing (BR-E-10)".into());
+    }
+    if has_reverse_charge {
+        if sender_vat.is_empty() {
+            problems.push("seller VAT id is missing (BR-AE-02)".into());
+        }
+        if buyer_vat.is_empty() {
+            problems.push("buyer VAT id is missing (BR-AE-02)".into());
+        }
+        if reverse_charge_reason.is_empty() {
+            problems.push("reverse charge exemption reason is missing (BR-AE-10)".into());
+        }
     }
     if lines.iter().any(|l| l.price < 0) {
         problems.push("unit prices must not be negative (BR-27)".into());
@@ -573,7 +668,7 @@ pub fn prepare(
         open(&mut x, "ram:SpecifiedLineTradeSettlement");
         open(&mut x, "ram:ApplicableTradeTax");
         element(&mut x, "ram:TypeCode", "VAT");
-        element(&mut x, "ram:CategoryCode", category(line.rate));
+        element(&mut x, "ram:CategoryCode", line.cat.code());
         element(
             &mut x,
             "ram:RateApplicablePercent",
@@ -662,11 +757,18 @@ pub fn prepare(
         open(&mut x, "ram:ApplicableTradeTax");
         element(&mut x, "ram:CalculatedAmount", &xml_amount(g.tax));
         element(&mut x, "ram:TypeCode", "VAT");
-        if g.rate == 0 {
-            element(&mut x, "ram:ExemptionReason", reason);
+        match g.cat {
+            Category::Standard => {}
+            Category::Exempt => element(&mut x, "ram:ExemptionReason", exempt_reason),
+            Category::ReverseCharge => {
+                element(&mut x, "ram:ExemptionReason", reverse_charge_reason)
+            }
         }
         element(&mut x, "ram:BasisAmount", &xml_amount(g.basis));
-        element(&mut x, "ram:CategoryCode", category(g.rate));
+        element(&mut x, "ram:CategoryCode", g.cat.code());
+        if g.cat == Category::ReverseCharge {
+            element(&mut x, "ram:ExemptionReasonCode", "VATEX-EU-AE");
+        }
         element(
             &mut x,
             "ram:RateApplicablePercent",

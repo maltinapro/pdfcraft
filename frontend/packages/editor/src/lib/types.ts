@@ -29,6 +29,12 @@ export type Design = 'classic' | 'modern-minimal' | 'contrast'
 /** `free` prints `settings.footer`; `structured` builds contact, legal, bank and tax columns from the sender data. */
 export type FooterMode = 'free' | 'structured'
 
+/** `regular` charges VAT per item; `small-business` (§ 19 UStG) charges none on the whole document. */
+export type VatScheme = 'regular' | 'small-business'
+
+/** VAT treatment of one item: `standard` (19 % / 7 %), `exempt` (§ 4 UStG) or `reverse-charge` (§ 13b UStG). */
+export type TaxCategory = 'standard' | 'exempt' | 'reverse-charge'
+
 export interface Logo {
   fileName: string
   /** Base64 without the data URL prefix. */
@@ -51,6 +57,12 @@ export interface Settings {
   closing: string
   paymentDays: number
   exemptionReason: string
+  /** `small-business` ignores the items' VAT treatment: no VAT is charged (§ 19 UStG). */
+  vatScheme: VatScheme
+  /** Note printed for reverse-charge items (§ 13b UStG). */
+  reverseChargeReason: string
+  /** Note printed under the small-business scheme (§ 19 UStG). */
+  smallBusinessReason: string
   bank: Bank
   zugferd: boolean
   /** `en16931` for businesses, `xrechnung` for German public buyers. */
@@ -73,6 +85,8 @@ export interface InvoiceItem {
   unit: string
   price: number
   taxRate: number
+  /** `exempt` and `reverse-charge` always have `taxRate` 0, `standard` 19 or 7. */
+  taxCategory: TaxCategory
 }
 
 /** A bought Internetmarke (Deutsche Post franking mark). It is valid for one letter only. */
@@ -162,6 +176,64 @@ export const EINVOICE_PROFILES = [
 
 export const TAX_RATES = [19, 7, 0] as const
 
+export const VAT_SCHEMES = [
+  { value: 'regular', get label() { return tr('Regelbesteuerung (USt. je Position)', 'Regular VAT (per item)') } },
+  { value: 'small-business', get label() { return tr('Kleinunternehmerregelung (§ 19 UStG)', 'Small business scheme (§ 19 UStG)') } },
+] as const
+
+export const TAX_CATEGORIES = ['standard', 'exempt', 'reverse-charge'] as const
+
+type VatNotes = Pick<Settings, 'exemptionReason' | 'reverseChargeReason' | 'smallBusinessReason'>
+
+/**
+ * Default VAT notes per document language; the backend uses the same texts (`VAT_NOTES_DE`/`_EN`
+ * in `invoice.rs`). § 13b follows § 14a Abs. 5 UStG, § 19 follows § 34a Nr. 5 UStDV.
+ */
+export const VAT_NOTES: Record<'de' | 'en', VatNotes> = {
+  de: {
+    exemptionReason: 'Steuerfrei nach § 4 UStG',
+    reverseChargeReason: 'Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG)',
+    smallBusinessReason: 'Für diese Leistung gilt die Steuerbefreiung für Kleinunternehmer (§ 19 UStG).',
+  },
+  en: {
+    exemptionReason: 'VAT exempt under § 4 UStG',
+    reverseChargeReason: 'Reverse charge: the recipient is liable for the VAT (§ 13b UStG)',
+    smallBusinessReason: 'This supply is exempt from VAT under the small business scheme (§ 19 UStG).',
+  },
+}
+
+const noteLang = (locale: string) => (locale === 'en-de' ? 'en' : 'de')
+
+/** True when `exemptionReason` is still one of the generic § 4 defaults (no provision named). */
+export function isGenericExemptionReason(reason: string): boolean {
+  return Object.values(VAT_NOTES).some((notes) => notes.exemptionReason === reason.trim())
+}
+
+/**
+ * Switches the document language and replaces VAT notes that are still a default text of
+ * another language with the default of the new language (notes the user edited stay).
+ */
+export function withLocale(settings: Settings, locale: string): Settings {
+  const target = VAT_NOTES[noteLang(locale)]
+  const next = { ...settings, locale }
+  for (const key of Object.keys(target) as (keyof VatNotes)[]) {
+    if (Object.values(VAT_NOTES).some((notes) => notes[key] === settings[key])) next[key] = target[key]
+  }
+  return next
+}
+
+/** Keeps `taxRate` and `taxCategory` consistent (old data without a category: 0 % means exempt). */
+export function normalizeTax(taxRate: number, taxCategory: unknown): Pick<InvoiceItem, 'taxRate' | 'taxCategory'> {
+  const category = (TAX_CATEGORIES as readonly unknown[]).includes(taxCategory) ? (taxCategory as TaxCategory) : 'standard'
+  if (category === 'standard') return { taxRate, taxCategory: taxRate === 0 ? 'exempt' : 'standard' }
+  return { taxRate: 0, taxCategory: category }
+}
+
+/** Effective VAT rate of an item in percent (0 under the small-business scheme). */
+export function effectiveTaxRate(item: Pick<InvoiceItem, 'taxRate' | 'taxCategory'>, vatScheme: VatScheme): number {
+  return vatScheme === 'small-business' || item.taxCategory !== 'standard' ? 0 : item.taxRate
+}
+
 export const MAX_LOGO_BYTES = 300 * 1024
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -192,7 +264,10 @@ export const DEFAULT_SETTINGS: Settings = {
   intro: '',
   closing: 'Vielen Dank für Ihren Auftrag.',
   paymentDays: 14,
-  exemptionReason: 'Steuerfrei nach § 4 UStG',
+  exemptionReason: VAT_NOTES.de.exemptionReason,
+  vatScheme: 'regular',
+  reverseChargeReason: VAT_NOTES.de.reverseChargeReason,
+  smallBusinessReason: VAT_NOTES.de.smallBusinessReason,
   bank: { name: 'Musterbank', iban: 'DE07100202005821158846', bic: 'EXAMPLEBICX' },
   zugferd: true,
   einvoiceProfile: 'en16931',
@@ -201,15 +276,17 @@ export const DEFAULT_SETTINGS: Settings = {
 let itemCounter = 0
 export function newItem(partial: Partial<InvoiceItem> = {}): InvoiceItem {
   itemCounter += 1
-  return {
+  const item: InvoiceItem = {
     id: `item-${itemCounter}`,
     description: '',
     quantity: 1,
     unit: 'pcs',
     price: 0,
     taxRate: 19,
+    taxCategory: 'standard',
     ...partial,
   }
+  return { ...item, ...normalizeTax(item.taxRate, item.taxCategory) }
 }
 
 export function todayIso(): string {

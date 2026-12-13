@@ -5,7 +5,7 @@ import { ArticlePicker } from './MasterDataPickers'
 import { useAdapter } from '../adapter'
 import { money } from '../lib/format'
 import { tr, useLang } from '../lib/i18n'
-import { TAX_RATES, UNITS, newItem, type InvoiceItem } from '../lib/types'
+import { TAX_RATES, UNITS, effectiveTaxRate, newItem, type InvoiceItem, type VatScheme } from '../lib/types'
 
 interface Props {
   items: InvoiceItem[]
@@ -14,9 +14,19 @@ interface Props {
   prices?: boolean
   negative?: boolean
   hint?: string
+  /** Under `small-business` (§ 19 UStG) no VAT treatment is chosen per item. */
+  vatScheme?: VatScheme
 }
 
-export function ItemsEditor({ items, onChange, prices = true, negative = false, hint }: Props) {
+/** Value of the VAT select: the rate for standard items, otherwise the treatment. */
+const treatmentValue = (item: InvoiceItem) => (item.taxCategory === 'standard' ? String(item.taxRate) : item.taxCategory)
+
+function treatmentPatch(value: string): Pick<InvoiceItem, 'taxRate' | 'taxCategory'> {
+  if (value === 'exempt' || value === 'reverse-charge') return { taxRate: 0, taxCategory: value }
+  return { taxRate: Number(value), taxCategory: 'standard' }
+}
+
+export function ItemsEditor({ items, onChange, prices = true, negative = false, hint, vatScheme = 'regular' }: Props) {
   useLang()
   const fieldProps = useFieldPropsFor()
   const listIssue = useFieldIssue('items')
@@ -44,8 +54,9 @@ export function ItemsEditor({ items, onChange, prices = true, negative = false, 
     ? items.reduce(
         (sum, item) => {
           const net = item.quantity * item.price * (negative ? -1 : 1)
+          const rate = effectiveTaxRate(item, vatScheme)
           sum.net += net
-          sum.taxes.set(item.taxRate, (sum.taxes.get(item.taxRate) ?? 0) + net * item.taxRate / 100)
+          if (rate > 0) sum.taxes.set(rate, (sum.taxes.get(rate) ?? 0) + net * rate / 100)
           return sum
         },
         { net: 0, taxes: new Map<number, number>() },
@@ -162,7 +173,7 @@ export function ItemsEditor({ items, onChange, prices = true, negative = false, 
           </div>
           {prices && (
             <div className="item-row">
-              <Field field={`items[${index}].price`} label={tr('Einzelpreis (netto)', 'Unit price (net)')}>
+              <Field field={`items[${index}].price`} label={vatScheme === 'small-business' ? tr('Einzelpreis', 'Unit price') : tr('Einzelpreis (netto)', 'Unit price (net)')}>
                 <input
                   {...fieldProps(`items[${index}].price`)}
                   type="number"
@@ -171,18 +182,21 @@ export function ItemsEditor({ items, onChange, prices = true, negative = false, 
                   onChange={(e) => setItem(item.id, { price: Number(e.target.value) })}
                 />
               </Field>
-              <Field label={tr('USt.', 'VAT')}>
-                <select
-                  value={item.taxRate}
-                  onChange={(e) => setItem(item.id, { taxRate: Number(e.target.value) })}
-                >
-                  {TAX_RATES.map((rate) => (
-                    <option key={rate} value={rate}>
-                      {rate === 0 ? tr('0 % (steuerbefreit)', '0 % (tax exempt)') : `${rate} %`}
-                    </option>
-                  ))}
-                </select>
-              </Field>
+              {vatScheme !== 'small-business' && (
+                <Field field={`items[${index}].taxCategory`} label={tr('USt.', 'VAT')}>
+                  <select
+                    {...fieldProps(`items[${index}].taxCategory`)}
+                    value={treatmentValue(item)}
+                    onChange={(e) => setItem(item.id, treatmentPatch(e.target.value))}
+                  >
+                    {TAX_RATES.filter((rate) => rate > 0).map((rate) => (
+                      <option key={rate} value={rate}>{`${rate} %`}</option>
+                    ))}
+                    <option value="exempt">{tr('0 % steuerfrei (§ 4 UStG)', '0 % exempt (§ 4 UStG)')}</option>
+                    <option value="reverse-charge">{tr('0 % Reverse Charge (§ 13b UStG)', '0 % reverse charge (§ 13b UStG)')}</option>
+                  </select>
+                </Field>
+              )}
             </div>
           )}
           {prices && articles && (
@@ -202,7 +216,7 @@ export function ItemsEditor({ items, onChange, prices = true, negative = false, 
       {totals && (
         <section className="items-totals" aria-label={tr('Summen', 'Totals')}>
           <div className="items-totals-row items-totals-subtotal">
-            <strong>{tr('Zwischensumme netto', 'Subtotal net')}</strong>
+            <strong>{vatScheme === 'small-business' ? tr('Zwischensumme', 'Subtotal') : tr('Zwischensumme netto', 'Subtotal net')}</strong>
             <span>{money(totals.net)}</span>
           </div>
           {[...totals.taxes.entries()].sort(([a], [b]) => b - a).map(([rate, amount]) => (

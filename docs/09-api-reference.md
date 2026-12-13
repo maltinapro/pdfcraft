@@ -122,7 +122,8 @@ For external customers. The template lives on the server (the same `invoice.typ`
 
 - Required: `settings.sender.{name,address,city}`, `invoice.{number,date,recipient.{name,address,city},items}`.
 - Optional invoice dates: `serviceDate` or the pair `serviceDateFrom` / `serviceDateTo`; `dueDate` overrides the due date derived from `settings.paymentDays`. Omitting them preserves the previous defaults (service date = invoice date, due date = invoice date + payment term).
-- Allowed values (fonts, locales, units, tax rates `19/7/0`, profiles `en16931`/`xrechnung`): see `frontend/packages/editor/src/lib/types.ts`.
+- Allowed values (fonts, locales, units, tax rates `19/7/0`, tax categories, VAT schemes, profiles `en16931`/`xrechnung`): see `frontend/packages/editor/src/lib/types.ts`.
+- VAT treatment: see [VAT treatments](#vat-treatments-4-13b-19-ustg) below.
 - Do **not** escape text yourself.
 - The logo is `settings.logo.base64` (max 1 MB decoded).
 - The optional handwritten signature is `settings.signature.base64` (PNG, JPEG, SVG or PDF recognised by content, max 300 KB decoded; invalid files give `400 validation_error` for `settings.signature`). It is printed below the closing text of every document type (letters: between closing and sender name). A PDF is converted to SVG (first page) and cropped to its visible content, because Typst cannot embed PDFs in PDF/A exports. It is an image, not a cryptographic signature.
@@ -137,6 +138,30 @@ curl -X POST http://localhost:3000/v1/invoices \
 Every `POST` endpoint (`/v1/invoices`, `/v1/invoices/bulk`, `/v1/documents`, `/v1/documents/bulk`) accepts an optional body field `"options": { "watermark": "draft" }`. It prints the diagonal "Entwurf" / "Draft" watermark (by document language) on every PDF of the request, for any token, so previews of unreleased documents cannot be mistaken for issued ones. Free tokens always keep the watermark, with or without the option. Other values give `400 invalid_request`; nothing is stored.
 
 The browser preview adds `?zones=1` to single-document requests. This optional flag adds an `X-Pdfcraft-Zones` response header containing zone 3/4 rectangles as JSON (`zone`, one-based `page`, `x`, `y`, `w`, `h` in mm). The header is omitted without the flag; the browser positions zones 1/2 from the fixed DIN layout. Bulk endpoints are unchanged.
+
+### VAT treatments (§§ 4, 13b, 19 UStG)
+
+| Case | Request | PDF | E-invoice (CII) |
+| --- | --- | --- | --- |
+| Regular VAT | item `taxCategory: "standard"` (default) with `taxRate` 19 or 7 | net, VAT per rate, gross | category `S` |
+| Tax-exempt supply (§ 4 UStG) | item `taxCategory: "exempt"`, `taxRate` 0 (or omitted) | `settings.exemptionReason` below the totals | category `E`, `ExemptionReason` = `exemptionReason` |
+| Reverse charge (§ 13b UStG, e.g. construction services) | item `taxCategory: "reverse-charge"`, `taxRate` 0 (or omitted) | `settings.reverseChargeReason` below the totals, customer VAT ID in the reference line | category `AE`, `ExemptionReason` = `reverseChargeReason`, `ExemptionReasonCode` `VATEX-EU-AE`, seller and buyer VAT ID |
+| Small business (§ 19 UStG) | `settings.vatScheme: "small-business"` (whole document) | no VAT column, no VAT line, `settings.smallBusinessReason` below the totals | every line category `E`, `ExemptionReason` = `smallBusinessReason` |
+
+- **Scope:** `standard`, `exempt` and `reverse-charge` are per line and can be mixed on one document; each category gets its own VAT breakdown in the XML. When a document mixes categories, the PDF shows the category letter next to each rate and a legend below the totals. `small-business` applies to the whole document and overrides every item's `taxRate`/`taxCategory`.
+- **Older clients:** without `taxCategory` a `taxRate` of 0 means `exempt` and 19/7 mean `standard`, as before; invoices without the new fields render byte-identically. A contradicting combination (`standard` with 0 %, `exempt`/`reverse-charge` with 19 or 7 %) is a `400 validation_error`.
+- **Notes:** one text per category and document. Without the field the default follows `settings.locale`:
+
+  | Field | German (`de-de`) | English (`en-de`) |
+  | --- | --- | --- |
+  | `exemptionReason` | `Steuerfrei nach § 4 UStG` | `VAT exempt under § 4 UStG` |
+  | `reverseChargeReason` | `Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG)` (wording of § 14a Abs. 5 UStG) | `Reverse charge: the recipient is liable for the VAT (§ 13b UStG)` |
+  | `smallBusinessReason` | `Für diese Leistung gilt die Steuerbefreiung für Kleinunternehmer (§ 19 UStG).` (§ 34a Nr. 5 UStDV) | `This supply is exempt from VAT under the small business scheme (§ 19 UStG).` |
+
+  The § 4 default is deliberately generic: name the exact provision (e.g. `Steuerfrei nach § 4 Nr. 14 UStG`); the editor warns while the generic text is used for exempt items. When the document language is switched in the editor, notes that are still a default are replaced by the default of the new language; edited notes stay. An explicitly empty `reverseChargeReason` (with a reverse-charge item) or `smallBusinessReason` (under `small-business`) is a `400 validation_error`.
+- **Missing data:** reverse charge without the seller's or buyer's VAT ID (BR-AE-02) or an exempt line without a reason (BR-E-10) still renders the PDF, but attaches only `invoice-draft.xml` instead of a complete e-invoice. This is stricter than the wording of BR-AE-02 (seller: BT-31, BT-32 or BT-63; buyer: BT-48 or BT-47) on purpose: PDFCraft has no seller identifier/registration (BT-29/BT-30) and no buyer registration number (BT-47), so a seller with only a tax number fails BR-CO-26 anyway and the buyer can only be identified by the VAT ID. For cross-border reverse charge inside the EU (§ 13b Abs. 1 UStG) § 14a Abs. 1 UStG requires both VAT IDs on the invoice as well.
+- **Credit notes** use the same fields and categories (amounts negative in the PDF, positive in the TypeCode 381 XML); the editor shows the same e-invoice hints as for invoices, except payment terms (and a missing IBAN, which only XRechnung requires). Offers and order confirmations show the same totals and notes; delivery notes, letters, dunning letters and reports are not affected.
+- **Limitations:** no other categories (`Z`, `K`, `G`, `O`, `L`, `M`), so intra-community supplies (§ 4 Nr. 1b with § 6a UStG) and exports are only possible as `exempt` (category `E`), which validators accept but which is not the dedicated category `K`/`G` (follow-up #303); no `VATEX` code for § 4 and § 19 (text only, follow-up #302); master-data articles do not store the category (a 0 % article becomes `exempt`). PDFCraft does not check whether a treatment applies: whether § 4, § 13b or § 19 is applicable depends on the supply and both parties, not on the customer being a business. The wording and the mapping have **not been reviewed by a tax professional** yet.
 
 ## `POST /v1/documents`
 
@@ -154,7 +179,7 @@ Credit note (Stornorechnung), offer, order confirmation, delivery note, letter, 
 | `dunning` | `number`, `date`, `recipient`, `dunningLevel`, `invoices`, `paymentDeadline` | Dunning letter, see below |
 | `report` | `date`, `title`, `tables` | Tabular report, see below; no `recipient`, `number` or `items` |
 
-`recipient` is `{ name, address, city }`, items are `{ description, quantity, unit, price, taxRate }` like in invoices, dates are `YYYY-MM-DD`. Only `settings.sender`, the logo, accent color, font, locale and footer (free text or structured, see below) are used (and `settings.bank` for the `dunning` payment block). Unknown `type` → `400 invalid_request`.
+`recipient` is `{ name, address, city }` (plus `vatId`, printed for reverse-charge credit notes), items are `{ description, quantity, unit, price, taxRate, taxCategory }` like in invoices, dates are `YYYY-MM-DD`. Only `settings.sender`, the logo, accent color, font, locale and footer (free text or structured, see below) are used (and `settings.bank` for the `dunning` payment block; the VAT fields `vatScheme`, `exemptionReason`, `reverseChargeReason`, `smallBusinessReason` for priced documents). Unknown `type` → `400 invalid_request`.
 
 ### Dunning letter (`dunning`)
 

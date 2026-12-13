@@ -13,6 +13,9 @@ import {
   type Logo,
   type Sender,
   type Settings,
+  VAT_SCHEMES,
+  type VatScheme,
+  withLocale,
 } from '../lib/types'
 import type { ZoneId } from '../lib/documents'
 
@@ -21,6 +24,8 @@ interface Props {
   onChange: (settings: Settings) => void
   /** Bank details, intro/closing text and e-invoice options only apply to invoices. */
   forInvoice?: boolean
+  /** Show the VAT treatment settings (documents with prices). */
+  pricedItems?: boolean
   zone?: ZoneId
   senderSection?: 'company' | 'appearance'
 }
@@ -37,7 +42,7 @@ function readFileAsBase64(file: File): Promise<string> {
   })
 }
 
-export function SettingsForm({ settings, onChange, forInvoice = true, zone = 'sender', senderSection = 'company' }: Props) {
+export function SettingsForm({ settings, onChange, forInvoice = true, pricedItems = false, zone = 'sender', senderSection = 'company' }: Props) {
   useLang()
   const [logoError, setLogoError] = useState<string | null>(null)
   const [signatureError, setSignatureError] = useState<string | null>(null)
@@ -161,16 +166,52 @@ export function SettingsForm({ settings, onChange, forInvoice = true, zone = 'se
         </section>
       )}
 
-      {forInvoice && zone === 'items' && (
+      {pricedItems && zone === 'items' && (
         <section className="form-section" data-zone="items">
-          <h3>{tr('Steuer', 'Tax')}</h3>
-          <TextField
-            field="settings.exemptionReason"
-            label={tr('Grund der Steuerbefreiung', 'Reason for tax exemption')}
-            value={settings.exemptionReason}
-            onChange={(v) => set('exemptionReason', v)}
-            hint={tr('Wird für Positionen mit 0 % (steuerbefreit) ausgewiesen.', 'Shown for items with 0 % (tax exempt).')}
+          <h3>{tr('Umsatzsteuer', 'VAT')}</h3>
+          <SelectField
+            field="settings.vatScheme"
+            label={tr('Besteuerung', 'VAT scheme')}
+            value={settings.vatScheme}
+            onChange={(v) => set('vatScheme', v as VatScheme)}
+            options={VAT_SCHEMES.map((scheme) => ({ value: scheme.value, label: scheme.label }))}
+            hint={tr(
+              'Kleinunternehmer weisen keine Umsatzsteuer aus; die Steuerart der Positionen gilt dann nicht. Ob die Regelung für Sie gilt, klären Sie mit Ihrer Steuerberatung.',
+              'Small businesses charge no VAT; the items\' VAT treatment does not apply then. Check with your tax adviser whether the scheme applies to you.',
+            )}
           />
+          {settings.vatScheme === 'small-business' ? (
+            <TextField
+              field="settings.smallBusinessReason"
+              label={tr('Hinweis Kleinunternehmer', 'Small business note')}
+              value={settings.smallBusinessReason}
+              onChange={(v) => set('smallBusinessReason', v)}
+              hint={tr('Wird auf dem Dokument gedruckt und in die E-Rechnung übernommen.', 'Printed on the document and copied into the e-invoice.')}
+            />
+          ) : (
+            <>
+              <TextField
+                field="settings.exemptionReason"
+                label={tr('Hinweis Steuerbefreiung (§ 4 UStG)', 'Tax exemption note (§ 4 UStG)')}
+                value={settings.exemptionReason}
+                onChange={(v) => set('exemptionReason', v)}
+                hint={tr(
+                  'Für Positionen „steuerfrei“. Nennen Sie die zutreffende Vorschrift, z. B. „Steuerfrei nach § 4 Nr. 14 UStG“.',
+                  'For “exempt” items. Name the provision that applies, e.g. “Steuerfrei nach § 4 Nr. 14 UStG”.',
+                )}
+              />
+              <TextField
+                field="settings.reverseChargeReason"
+                label={tr('Hinweis Reverse Charge (§ 13b UStG)', 'Reverse charge note (§ 13b UStG)')}
+                value={settings.reverseChargeReason}
+                onChange={(v) => set('reverseChargeReason', v)}
+                hint={tr(
+                  'Für Positionen „Reverse Charge“, z. B. Bauleistungen an Bauleistende. Die Steuer schuldet der Kunde; seine USt-IdNr. gehört auf die Rechnung. Ob § 13b gilt, hängt von der Leistung und vom Kunden ab, nicht nur davon, dass er ein Unternehmen ist.',
+                  'For “reverse charge” items, e.g. construction services to construction businesses. The customer owes the VAT; their VAT ID belongs on the invoice. Whether § 13b applies depends on the service and the customer, not only on the customer being a business.',
+                )}
+              />
+            </>
+          )}
         </section>
       )}
 
@@ -211,7 +252,7 @@ export function SettingsForm({ settings, onChange, forInvoice = true, zone = 'se
           </select>
         </Field>
         <Field label={tr('Dokumentsprache / Document language', 'Document language / Dokumentsprache')}>
-          <select value={settings.locale} onChange={(e) => set('locale', e.target.value)}>
+          <select value={settings.locale} onChange={(e) => onChange(withLocale(settings, e.target.value))}>
             {LOCALES.map((l) => (
               <option key={l.value} value={l.value}>
                 {l.label}
