@@ -182,7 +182,7 @@ export function ItemsEditor({ items, onChange, prices = true, negative = false, 
                   onChange={(e) => setItem(item.id, { price: Number(e.target.value) })}
                 />
               </Field>
-{vatScheme !== 'small-business' && (
+              {vatScheme !== 'small-business' && (
                 <Field field={`items[${index}].taxCategory`} label={tr('USt.', 'VAT')}>
                   <select
                     {...fieldProps(`items[${index}].taxCategory`)}
