@@ -1,5 +1,5 @@
 use super::*;
-use crate::invoice::check_vat_notes;
+use crate::invoice::{check_vat_notes, VAT_NOTES_DE, VAT_NOTES_EN};
 
 #[test]
 fn rounds_half_away_from_zero() {
@@ -231,7 +231,7 @@ fn small_business_charges_no_vat_on_any_line() {
     assert_eq!(totals["mixed"], false);
     assert!(!xml.contains("<ram:CategoryCode>S</ram:CategoryCode>"));
     assert!(!xml.contains("<ram:CategoryCode>AE</ram:CategoryCode>"));
-    assert!(xml.contains("<ram:ExemptionReason>Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.</ram:ExemptionReason><ram:BasisAmount>150.00</ram:BasisAmount><ram:CategoryCode>E</ram:CategoryCode>"));
+    assert!(xml.contains("<ram:ExemptionReason>Für diese Leistung gilt die Steuerbefreiung für Kleinunternehmer (§ 19 UStG).</ram:ExemptionReason><ram:BasisAmount>150.00</ram:BasisAmount><ram:CategoryCode>E</ram:CategoryCode>"));
 }
 
 #[test]
@@ -260,4 +260,32 @@ fn credit_note_with_reverse_charge_stays_positive_in_the_xml() {
     describe_items(false, &raw, &inv.items, true, &mut doc);
     assert_eq!(doc["totals"]["gross"], "-30,00\u{a0}€");
     assert_eq!(doc["totals"]["reverseCharge"], true);
+}
+
+#[test]
+fn default_vat_notes_follow_the_document_language() {
+    let inv = vat_invoice(
+        json!([
+            {"description": "A", "quantity": 1, "price": 100, "taxCategory": "exempt"},
+            {"description": "B", "quantity": 1, "price": 100, "taxCategory": "reverse-charge"},
+        ]),
+        "DE987654321",
+    );
+    let (_, xml, problems) = prepare_vat(&vat_settings(json!({"locale": "en-de"})), &inv, true);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert!(xml.contains("<ram:ExemptionReason>VAT exempt under § 4 UStG</ram:ExemptionReason>"));
+    assert!(xml.contains(
+        "<ram:ExemptionReason>Reverse charge: the recipient is liable for the VAT (§ 13b UStG)</ram:ExemptionReason>"
+    ));
+
+    let raw = vat_settings(json!({"locale": "en-de", "vatScheme": "small-business"}));
+    let (_, xml, _) = prepare_vat(&raw, &inv, true);
+    assert!(xml.contains("<ram:ExemptionReason>This supply is exempt from VAT under the small business scheme (§ 19 UStG).</ram:ExemptionReason>"));
+    let mut e = Errors::default();
+    let settings = crate::invoice::check_settings(&raw, &mut e).data;
+    assert_eq!(settings["smallBusinessReason"], VAT_NOTES_EN.small_business);
+    assert_eq!(settings["exemptionReason"], VAT_NOTES_EN.exemption);
+    let settings = crate::invoice::check_settings(&vat_settings(json!({})), &mut e).data;
+    assert_eq!(settings["reverseChargeReason"], VAT_NOTES_DE.reverse_charge);
+    assert!(e.0.is_empty(), "{:?}", e.0);
 }

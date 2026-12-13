@@ -7,8 +7,7 @@
 //! to cents, half away from zero), never with floats.
 
 use crate::invoice::{
-    check_item_tax, escape, valid_date, Errors, Invoice, Item, Settings, DEFAULT_EXEMPTION_REASON,
-    DEFAULT_REVERSE_CHARGE_REASON, DEFAULT_SMALL_BUSINESS_REASON,
+    check_item_tax, default_vat_notes, escape, valid_date, Errors, Invoice, Item, Settings,
 };
 use serde_json::{json, Value};
 
@@ -457,21 +456,20 @@ pub fn prepare(
         .and_then(valid_date)
         .unwrap_or_else(|| add_days(date, days));
     let small_business = small_business(raw);
+    let notes = default_vat_notes(raw);
     // exemption reason (BT-120) of category E, and of AE
     let exempt_reason = if small_business {
         raw.small_business_reason
             .as_deref()
-            .unwrap_or(DEFAULT_SMALL_BUSINESS_REASON)
+            .unwrap_or(notes.small_business)
     } else {
-        raw.exemption_reason
-            .as_deref()
-            .unwrap_or(DEFAULT_EXEMPTION_REASON)
+        raw.exemption_reason.as_deref().unwrap_or(notes.exemption)
     }
     .trim();
     let reverse_charge_reason = raw
         .reverse_charge_reason
         .as_deref()
-        .unwrap_or(DEFAULT_REVERSE_CHARGE_REASON)
+        .unwrap_or(notes.reverse_charge)
         .trim();
 
     let lines = lines_of(&inv.items, small_business, false);

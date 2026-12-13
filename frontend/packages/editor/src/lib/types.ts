@@ -183,8 +183,44 @@ export const VAT_SCHEMES = [
 
 export const TAX_CATEGORIES = ['standard', 'exempt', 'reverse-charge'] as const
 
-export const DEFAULT_REVERSE_CHARGE_REASON = 'Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG)'
-export const DEFAULT_SMALL_BUSINESS_REASON = 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.'
+type VatNotes = Pick<Settings, 'exemptionReason' | 'reverseChargeReason' | 'smallBusinessReason'>
+
+/**
+ * Default VAT notes per document language; the backend uses the same texts (`VAT_NOTES_DE`/`_EN`
+ * in `invoice.rs`). § 13b follows § 14a Abs. 5 UStG, § 19 follows § 34a Nr. 5 UStDV.
+ */
+export const VAT_NOTES: Record<'de' | 'en', VatNotes> = {
+  de: {
+    exemptionReason: 'Steuerfrei nach § 4 UStG',
+    reverseChargeReason: 'Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG)',
+    smallBusinessReason: 'Für diese Leistung gilt die Steuerbefreiung für Kleinunternehmer (§ 19 UStG).',
+  },
+  en: {
+    exemptionReason: 'VAT exempt under § 4 UStG',
+    reverseChargeReason: 'Reverse charge: the recipient is liable for the VAT (§ 13b UStG)',
+    smallBusinessReason: 'This supply is exempt from VAT under the small business scheme (§ 19 UStG).',
+  },
+}
+
+const noteLang = (locale: string) => (locale === 'en-de' ? 'en' : 'de')
+
+/** True when `exemptionReason` is still one of the generic § 4 defaults (no provision named). */
+export function isGenericExemptionReason(reason: string): boolean {
+  return Object.values(VAT_NOTES).some((notes) => notes.exemptionReason === reason.trim())
+}
+
+/**
+ * Switches the document language and replaces VAT notes that are still a default text of
+ * another language with the default of the new language (notes the user edited stay).
+ */
+export function withLocale(settings: Settings, locale: string): Settings {
+  const target = VAT_NOTES[noteLang(locale)]
+  const next = { ...settings, locale }
+  for (const key of Object.keys(target) as (keyof VatNotes)[]) {
+    if (Object.values(VAT_NOTES).some((notes) => notes[key] === settings[key])) next[key] = target[key]
+  }
+  return next
+}
 
 /** Keeps `taxRate` and `taxCategory` consistent (old data without a category: 0 % means exempt). */
 export function normalizeTax(taxRate: number, taxCategory: unknown): Pick<InvoiceItem, 'taxRate' | 'taxCategory'> {
@@ -228,10 +264,10 @@ export const DEFAULT_SETTINGS: Settings = {
   intro: '',
   closing: 'Vielen Dank für Ihren Auftrag.',
   paymentDays: 14,
-  exemptionReason: 'Steuerfrei nach § 4 UStG',
+  exemptionReason: VAT_NOTES.de.exemptionReason,
   vatScheme: 'regular',
-  reverseChargeReason: DEFAULT_REVERSE_CHARGE_REASON,
-  smallBusinessReason: DEFAULT_SMALL_BUSINESS_REASON,
+  reverseChargeReason: VAT_NOTES.de.reverseChargeReason,
+  smallBusinessReason: VAT_NOTES.de.smallBusinessReason,
   bank: { name: 'Musterbank', iban: 'DE07100202005821158846', bic: 'EXAMPLEBICX' },
   zugferd: true,
   einvoiceProfile: 'en16931',

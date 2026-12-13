@@ -15,6 +15,7 @@ import {
   type Settings,
   VAT_SCHEMES,
   type VatScheme,
+  withLocale,
 } from '../lib/types'
 import type { ZoneId } from '../lib/documents'
 
@@ -251,7 +252,7 @@ export function SettingsForm({ settings, onChange, forInvoice = true, pricedItem
           </select>
         </Field>
         <Field label={tr('Dokumentsprache / Document language', 'Document language / Dokumentsprache')}>
-          <select value={settings.locale} onChange={(e) => set('locale', e.target.value)}>
+          <select value={settings.locale} onChange={(e) => onChange(withLocale(settings, e.target.value))}>
             {LOCALES.map((l) => (
               <option key={l.value} value={l.value}>
                 {l.label}

@@ -35,11 +35,32 @@ pub(crate) const TAX_RATES: &[i64] = &[19, 7, 0];
 pub(crate) const VAT_SCHEMES: &[&str] = &["regular", "small-business"];
 /// VAT treatment of an item: `standard` (19 / 7 %), `exempt` (§ 4 UStG), `reverse-charge` (§ 13b UStG).
 pub(crate) const TAX_CATEGORIES: &[&str] = &["standard", "exempt", "reverse-charge"];
-pub(crate) const DEFAULT_EXEMPTION_REASON: &str = "Steuerfrei nach § 4 UStG";
-pub(crate) const DEFAULT_REVERSE_CHARGE_REASON: &str =
-    "Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG)";
-pub(crate) const DEFAULT_SMALL_BUSINESS_REASON: &str =
-    "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.";
+/// Default VAT notes in the document language, used when the request leaves a note out.
+/// The § 13b note follows § 14a Abs. 5 UStG, the § 19 note § 34a Nr. 5 UStDV.
+pub(crate) struct VatNotes {
+    pub exemption: &'static str,
+    pub reverse_charge: &'static str,
+    pub small_business: &'static str,
+}
+pub(crate) const VAT_NOTES_DE: VatNotes = VatNotes {
+    exemption: "Steuerfrei nach § 4 UStG",
+    reverse_charge: "Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG)",
+    small_business: "Für diese Leistung gilt die Steuerbefreiung für Kleinunternehmer (§ 19 UStG).",
+};
+pub(crate) const VAT_NOTES_EN: VatNotes = VatNotes {
+    exemption: "VAT exempt under § 4 UStG",
+    reverse_charge: "Reverse charge: the recipient is liable for the VAT (§ 13b UStG)",
+    small_business: "This supply is exempt from VAT under the small business scheme (§ 19 UStG).",
+};
+
+/// The default VAT notes for the document language (`settings.locale`).
+pub(crate) fn default_vat_notes(s: &Settings) -> &'static VatNotes {
+    if s.locale.as_deref() == Some("en-de") {
+        &VAT_NOTES_EN
+    } else {
+        &VAT_NOTES_DE
+    }
+}
 
 const MAX_NUMBER: f64 = 1e9;
 pub(crate) const MAX_ITEMS: usize = 500;
@@ -145,7 +166,8 @@ pub struct Settings {
     #[schema(value_type = Option<i64>, default = 14, minimum = 0, maximum = 365)]
     pub payment_days: Option<f64>,
     /// Note printed and sent in the e-invoice for `exempt` items (tax category E), e.g. the
-    /// § 4 UStG provision that applies.
+    /// § 4 UStG provision that applies. The default depends on `locale`
+    /// (`VAT exempt under § 4 UStG` for `en-de`).
     #[schema(default = "Steuerfrei nach § 4 UStG", max_length = 200)]
     pub exemption_reason: Option<String>,
     /// `regular` charges VAT per item. `small-business` (§ 19 UStG) charges no VAT on the
@@ -154,15 +176,18 @@ pub struct Settings {
     #[schema(default = "regular")]
     pub vat_scheme: Option<String>,
     /// Note printed and sent in the e-invoice for `reverse-charge` items (tax category AE);
-    /// required when such an item is present.
+    /// required when such an item is present. The default depends on `locale`
+    /// (`Reverse charge: the recipient is liable for the VAT (§ 13b UStG)` for `en-de`).
     #[schema(
         default = "Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG)",
         max_length = 200
     )]
     pub reverse_charge_reason: Option<String>,
     /// Note printed and sent in the e-invoice under the `small-business` scheme; required then.
+    /// The default depends on `locale` (`This supply is exempt from VAT under the small
+    /// business scheme (§ 19 UStG).` for `en-de`).
     #[schema(
-        default = "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.",
+        default = "Für diese Leistung gilt die Steuerbefreiung für Kleinunternehmer (§ 19 UStG).",
         max_length = 200
     )]
     pub small_business_reason: Option<String>,
@@ -410,6 +435,7 @@ pub fn check_settings(s: &Settings, e: &mut Errors) -> CheckedSettings {
     };
     let sender = &s.sender;
     let bank = &s.bank;
+    let notes = default_vat_notes(s);
     let data = json!({
         "accentColor": accent,
         "font": one_of(e, "settings.font", s.font.as_ref(), FONTS, FONTS[0]),
@@ -424,7 +450,7 @@ pub fn check_settings(s: &Settings, e: &mut Errors) -> CheckedSettings {
         "exemptionReason": text(
             e,
             "settings.exemptionReason",
-            s.exemption_reason.as_deref().unwrap_or(DEFAULT_EXEMPTION_REASON),
+            s.exemption_reason.as_deref().unwrap_or(notes.exemption),
             MAX_SHORT,
             false,
         ),
@@ -432,14 +458,14 @@ pub fn check_settings(s: &Settings, e: &mut Errors) -> CheckedSettings {
         "reverseChargeReason": text(
             e,
             "settings.reverseChargeReason",
-            s.reverse_charge_reason.as_deref().unwrap_or(DEFAULT_REVERSE_CHARGE_REASON),
+            s.reverse_charge_reason.as_deref().unwrap_or(notes.reverse_charge),
             MAX_SHORT,
             false,
         ),
         "smallBusinessReason": text(
             e,
             "settings.smallBusinessReason",
-            s.small_business_reason.as_deref().unwrap_or(DEFAULT_SMALL_BUSINESS_REASON),
+            s.small_business_reason.as_deref().unwrap_or(notes.small_business),
             MAX_SHORT,
             false,
         ),
