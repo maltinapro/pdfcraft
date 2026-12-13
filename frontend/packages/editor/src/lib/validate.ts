@@ -1,6 +1,6 @@
 import { tr } from './i18n'
 import type { DocSpec } from './documents'
-import { DEFAULT_SETTINGS, type Invoice, type InvoiceItem, type Settings } from './types'
+import { DEFAULT_SETTINGS, isGenericExemptionReason, type Invoice, type InvoiceItem, type Settings } from './types'
 
 export interface Issue {
   level: 'error' | 'warning'
@@ -28,26 +28,55 @@ function ibanValid(raw: string): boolean {
   return rem === 1
 }
 
-/** Checks what an EN 16931 e-invoice needs (the backend otherwise attaches only `invoice-draft.xml`); never blocks the PDF. */
-export function validateInvoice(settings: Settings, invoice: Invoice): Issue[] {
+/**
+ * Checks what an EN 16931 e-invoice needs (the backend otherwise attaches only `invoice-draft.xml`); never blocks the PDF.
+ * Credit notes carry the same XML (TypeCode 381) but no payment terms, so payment days and a missing
+ * IBAN are only checked for invoices (and the IBAN for XRechnung, like the backend).
+ */
+export function validateInvoice(settings: Settings, invoice: Pick<Invoice, 'recipient' | 'items'>, kind: 'invoice' | 'credit-note' = 'invoice'): Issue[] {
   const issues: Issue[] = []
   const err = (field: string, message: string) => issues.push({ level: 'error', field, message })
   const warn = (field: string, message: string) => issues.push({ level: 'warning', field, message })
   const blank = (s: string) => s.trim() === ''
+
+  if (
+    settings.vatScheme !== 'small-business' &&
+    invoice.items.some((i) => i.taxCategory === 'exempt') &&
+    !blank(settings.exemptionReason) &&
+    isGenericExemptionReason(settings.exemptionReason)
+  ) {
+    warn('settings.exemptionReason', tr(
+      'Nennen Sie die zutreffende Befreiung, z. B. „Steuerfrei nach § 4 Nr. 14 UStG“',
+      'Name the exemption that applies, e.g. “VAT exempt under § 4 No. 14 UStG”',
+    ))
+  }
 
   if (!settings.zugferd) return issues
 
   const s = settings.sender
   const r = invoice.recipient
   if (blank(s.taxNr) && blank(s.vatId)) err('settings.sender.taxNr', tr('Steuernummer oder USt-IdNr. angeben (E-Rechnung)', 'Enter a tax number or VAT ID (e-invoice)'))
-  if (!blank(s.taxNr) && blank(s.vatId)) warn('settings.sender.vatId', tr('Ohne USt-IdNr. meldet der Validator BR-CO-26', 'Without a VAT ID the validator reports BR-CO-26'))
+  if (!blank(s.taxNr) && blank(s.vatId)) {
+    warn('settings.sender.vatId', tr(
+      'Ohne USt-IdNr. stufen Prüfprogramme die E-Rechnung als fehlerhaft ein (Regel BR-CO-26). Tragen Sie Ihre USt-IdNr. ein, wenn Sie eine haben.',
+      'Without a VAT ID, validators flag the e-invoice as faulty (rule BR-CO-26). Enter your VAT ID if you have one.',
+    ))
+  }
   if (blank(s.email) && blank(s.vatId)) warn('settings.sender.email', tr('E-Mail oder USt-IdNr. fehlt (Peppol-Adresse)', 'E-mail or VAT ID missing (Peppol address)'))
-  if (settings.paymentDays < 1) err('settings.paymentDays', tr('Mindestens 1 Tag', 'At least 1 day'))
-  if (blank(settings.bank.iban)) err('settings.bank.iban', tr('IBAN fehlt (E-Rechnung)', 'IBAN missing (e-invoice)'))
-  else if (!ibanValid(settings.bank.iban)) err('settings.bank.iban', tr('IBAN ist ungültig', 'IBAN is invalid'))
+  const invoiceKind = kind === 'invoice'
+  if (invoiceKind && settings.paymentDays < 1) err('settings.paymentDays', tr('Mindestens 1 Tag', 'At least 1 day'))
+  if (blank(settings.bank.iban)) {
+    if (invoiceKind || settings.einvoiceProfile === 'xrechnung') err('settings.bank.iban', tr('IBAN fehlt (E-Rechnung)', 'IBAN missing (e-invoice)'))
+  } else if (!ibanValid(settings.bank.iban)) err('settings.bank.iban', tr('IBAN ist ungültig', 'IBAN is invalid'))
 
-  if (invoice.items.some((i) => i.taxRate === 0) && blank(settings.exemptionReason)) {
-    err('settings.exemptionReason', tr('Grund fehlt (nötig bei Positionen mit 0 %)', 'Reason missing (needed for items with 0 %)'))
+  if (settings.vatScheme !== 'small-business') {
+    if (invoice.items.some((i) => i.taxCategory === 'exempt') && blank(settings.exemptionReason)) {
+      err('settings.exemptionReason', tr('Grund fehlt (nötig bei steuerfreien Positionen, BR-E-10)', 'Reason missing (needed for exempt items, BR-E-10)'))
+    }
+    if (invoice.items.some((i) => i.taxCategory === 'reverse-charge')) {
+      if (blank(s.vatId)) err('settings.sender.vatId', tr('Bei Reverse Charge nötig (BR-AE-02)', 'Required for reverse charge (BR-AE-02)'))
+      if (blank(r.vatId)) err('recipient.vatId', tr('USt-IdNr. des Kunden fehlt (Reverse Charge, BR-AE-02)', 'Customer VAT ID missing (reverse charge, BR-AE-02)'))
+    }
   }
 
   if (settings.einvoiceProfile === 'xrechnung') {
@@ -104,6 +133,14 @@ export function requiredIssues(
     doc.items.forEach((item, i) => {
       if (blank(item.description)) missing(`items[${i}].description`)
     })
+  }
+  if (spec.items === 'priced') {
+    const note = tr('Pflichtangabe auf der Rechnung', 'Mandatory on the invoice')
+    if (settings.vatScheme === 'small-business') {
+      if (blank(settings.smallBusinessReason)) missing('settings.smallBusinessReason', note)
+    } else if (doc.items.some((i) => i.taxCategory === 'reverse-charge') && blank(settings.reverseChargeReason)) {
+      missing('settings.reverseChargeReason', note)
+    }
   }
   if (blank(settings.sender.name)) missing('settings.sender.name')
   if (blank(settings.sender.address)) missing('settings.sender.address')

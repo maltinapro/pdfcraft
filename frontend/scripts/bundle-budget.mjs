@@ -6,7 +6,7 @@ import { join } from 'node:path'
 const assets = join(import.meta.dirname, '..', 'dist', 'assets')
 
 const budgets = [
-  { pattern: /^app-.*\.js$/, limitKb: 305 },
+  { pattern: /^app-.*\.js$/, limitKb: 306 }, // +1 kB for the VAT notes per language and credit-note e-invoice hints
   { pattern: /^app-.*\.css$/, limitKb: 47 },
   // the design package's ui.css is bundled into the app CSS since Vite 8.4 (no separate `src-*.css` chunk)
   { pattern: /^landing-.*\.css$/, limitKb: 25.3 },

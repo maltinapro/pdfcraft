@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addIsoDays } from './types'
+import { addIsoDays, effectiveTaxRate, newItem } from './types'
 
 describe('addIsoDays', () => {
   it('handles month, year and leap-day boundaries using ISO dates', () => {
@@ -12,5 +12,25 @@ describe('addIsoDays', () => {
     expect(addIsoDays('2026-02-30', 1)).toBe('')
     expect(addIsoDays('not-a-date', 1)).toBe('')
     expect(addIsoDays('2026-01-01', 1.5)).toBe('')
+  })
+})
+
+describe('VAT treatment of items', () => {
+  it('derives the category of old items without one from the rate', () => {
+    expect(newItem({ taxRate: 0 }).taxCategory).toBe('exempt')
+    expect(newItem({ taxRate: 7 }).taxCategory).toBe('standard')
+    expect(newItem({ taxRate: 19, taxCategory: 'bogus' as never }).taxCategory).toBe('standard')
+  })
+
+  it('keeps exempt and reverse-charge items at 0 %', () => {
+    expect(newItem({ taxRate: 19, taxCategory: 'reverse-charge' })).toMatchObject({ taxRate: 0, taxCategory: 'reverse-charge' })
+    expect(newItem({ taxRate: 7, taxCategory: 'exempt' })).toMatchObject({ taxRate: 0, taxCategory: 'exempt' })
+  })
+
+  it('charges no VAT under the small-business scheme', () => {
+    const item = newItem({ taxRate: 19 })
+    expect(effectiveTaxRate(item, 'regular')).toBe(19)
+    expect(effectiveTaxRate(item, 'small-business')).toBe(0)
+    expect(effectiveTaxRate(newItem({ taxCategory: 'reverse-charge' }), 'regular')).toBe(0)
   })
 })

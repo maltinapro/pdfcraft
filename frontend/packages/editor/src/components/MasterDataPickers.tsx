@@ -154,7 +154,7 @@ export function ArticlePicker({ prices, onAdd }: ArticlePickerProps) {
           render={(a) => (
             <>
               <strong>{a.description}</strong>
-              <span>{prices ? `${money(a.price)} / ${unitLabel(a.unit)} · ${a.taxRate} %` : unitLabel(a.unit)}</span>
+              <span>{prices ? `${money(a.price)} / ${unitLabel(a.unit)} · ${a.taxRate === 0 ? tr('0 % steuerfrei', '0 % exempt') : `${a.taxRate} %`}` : unitLabel(a.unit)}</span>
             </>
           )}
           onPick={(a) => {

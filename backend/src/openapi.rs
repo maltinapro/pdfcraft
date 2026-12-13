@@ -165,6 +165,14 @@ fn inject_allowed_values(schemas: &mut Value, error_codes: &Value) {
         json!(invoice::FOOTER_MODES),
     );
     set_enum(
+        &mut schemas["Settings"]["properties"]["vatScheme"],
+        json!(invoice::VAT_SCHEMES),
+    );
+    set_enum(
+        &mut schemas["Item"]["properties"]["taxCategory"],
+        json!(invoice::TAX_CATEGORIES),
+    );
+    set_enum(
         &mut schemas["Item"]["properties"]["unit"],
         json!(invoice::UNITS),
     );

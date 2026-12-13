@@ -64,7 +64,9 @@ const invoiceRecipientFields = [
   'recipient.buyerReference',
   'postage',
 ] as const
-const itemFields = ['items', 'items[*].description', 'items[*].quantity', 'items[*].unit', 'items[*].price', 'items[*].taxRate'] as const
+const itemFields = ['items', 'items[*].description', 'items[*].quantity', 'items[*].unit', 'items[*].price', 'items[*].taxRate', 'items[*].taxCategory'] as const
+/** VAT treatment settings, edited next to the items of every priced document. */
+const taxSettingsFields = ['settings.vatScheme', 'settings.exemptionReason', 'settings.reverseChargeReason', 'settings.smallBusinessReason'] as const
 
 const zone = (id: ZoneId, number: number, label: () => string, fields: readonly string[]): ZoneSpec => ({
   id,
@@ -81,31 +83,31 @@ export const ZONES: Record<DocKind, readonly ZoneSpec[]> = {
     zone('sender', 1, () => tr('Absender & Aussehen', 'Sender & look'), [...senderFields, ...invoiceSettingsFields]),
     zone('recipient', 2, () => tr('Empfänger', 'Recipient'), invoiceRecipientFields),
     zone('details', 3, () => tr('Details', 'Details'), ['number', 'date', 'serviceDate', 'serviceDateFrom', 'serviceDateTo', 'dueDate', 'settings.paymentDays']),
-    zone('items', 4, () => tr('Positionen', 'Items'), [...itemFields, 'settings.exemptionReason']),
+    zone('items', 4, () => tr('Positionen', 'Items'), [...itemFields, ...taxSettingsFields]),
   ],
   'credit-note': [
     zone('sender', 1, () => tr('Absender & Aussehen', 'Sender & look'), senderFields),
     zone('recipient', 2, () => tr('Empfänger', 'Recipient'), [...recipientFields, 'recipient.email', 'recipient.vatId', 'recipient.buyerReference']),
     zone('details', 3, () => tr('Details', 'Details'), ['number', 'date', 'reference', 'referenceDate', 'reason']),
-    zone('items', 4, () => tr('Positionen', 'Items'), [...itemFields, 'intro', 'closing']),
+    zone('items', 4, () => tr('Positionen', 'Items'), [...itemFields, ...taxSettingsFields, 'intro', 'closing']),
   ],
   offer: [
     zone('sender', 1, () => tr('Absender & Aussehen', 'Sender & look'), senderFields),
     zone('recipient', 2, () => tr('Empfänger', 'Recipient'), recipientFields),
     zone('details', 3, () => tr('Details', 'Details'), ['number', 'date', 'reference', 'validUntil', 'intro']),
-    zone('items', 4, () => tr('Positionen', 'Items'), [...itemFields, 'closing']),
+    zone('items', 4, () => tr('Positionen', 'Items'), [...itemFields, ...taxSettingsFields, 'closing']),
   ],
   order: [
     zone('sender', 1, () => tr('Absender & Aussehen', 'Sender & look'), senderFields),
     zone('recipient', 2, () => tr('Empfänger', 'Recipient'), recipientFields),
     zone('details', 3, () => tr('Details', 'Details'), ['number', 'date', 'reference', 'deliveryDate', 'intro']),
-    zone('items', 4, () => tr('Positionen', 'Items'), [...itemFields, 'closing']),
+    zone('items', 4, () => tr('Positionen', 'Items'), [...itemFields, ...taxSettingsFields, 'closing']),
   ],
   'delivery-note': [
     zone('sender', 1, () => tr('Absender & Aussehen', 'Sender & look'), senderFields),
     zone('recipient', 2, () => tr('Empfänger', 'Recipient'), recipientFields),
     zone('details', 3, () => tr('Details', 'Details'), ['number', 'date', 'reference', 'deliveryDate', 'intro']),
-    zone('items', 4, () => tr('Positionen', 'Items'), [...itemFields.filter((field) => !field.endsWith('.price') && !field.endsWith('.taxRate')), 'closing']),
+    zone('items', 4, () => tr('Positionen', 'Items'), [...itemFields.filter((field) => !field.endsWith('.price') && !field.endsWith('.taxRate') && !field.endsWith('.taxCategory')), 'closing']),
   ],
   letter: [
     zone('sender', 1, () => tr('Absender & Aussehen', 'Sender & look'), senderFields),

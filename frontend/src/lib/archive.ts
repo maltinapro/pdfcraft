@@ -5,6 +5,7 @@ import {
   type DocDataKind,
   type DocKind,
   docSpec,
+  effectiveTaxRate,
   type Invoice,
   type InvoiceItem,
   type Issue,
@@ -39,8 +40,8 @@ export interface ArchiveEntry {
 const STORAGE_KEY = 'pdfcraft.archive'
 const MAX_ENTRIES = 500
 
-export function grossTotal(items: InvoiceItem[]): number {
-  return items.reduce((sum, i) => sum + i.quantity * i.price * (1 + i.taxRate / 100), 0)
+export function grossTotal(items: InvoiceItem[], vatScheme: Settings['vatScheme'] = 'regular'): number {
+  return items.reduce((sum, i) => sum + i.quantity * i.price * (1 + effectiveTaxRate(i, vatScheme) / 100), 0)
 }
 
 /** The stamp image is dropped when it is not base64 or exceeds the size limit (e.g. an edited backup file). */
@@ -106,7 +107,7 @@ export function makeEntry(kind: DocKind, source: Invoice | Doc, settings: Settin
     number: source.number,
     date: source.date,
     recipient: source.recipient.name,
-    total: priced ? Math.round(grossTotal(items) * 100) / 100 : null,
+    total: priced ? Math.round(grossTotal(items, settings.vatScheme) * 100) / 100 : null,
     issuedAt: new Date().toISOString(),
     settings: structuredClone(snapshotSettings) as Omit<Settings, 'logo' | 'signature'>,
     ...(postage
@@ -187,6 +188,7 @@ export function groupBySettings(entries: ArchiveEntry[], current: Settings): { s
           ...current,
           ...entry.settings,
           design: DESIGNS.some((d) => d.value === entry.settings?.design) ? entry.settings.design : 'classic',
+          vatScheme: entry.settings.vatScheme === 'small-business' ? 'small-business' : 'regular',
           logo: current.logo,
           signature: current.signature,
         }

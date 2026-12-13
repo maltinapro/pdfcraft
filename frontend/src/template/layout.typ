@@ -340,13 +340,21 @@
   if filled { block(radius: 3pt, clip: true, tbl) } else { tbl }
 }
 
+// Small-business scheme (§ 19 UStG): no VAT, so the item table has no tax column and no net notes
+#let small-business = {% if d.totals and d.totals.smallBusiness %}true{% else %}false{% endif %}
+
 // Item table; `prices: false` shows only position, description and quantity (delivery note)
 #let items-table(prices: true) = {
   let hairline = tokens.table == "hairline"
   let filled = tokens.table == "filled"
   let net-note = text(7pt, weight: "regular", fill: if filled { on-accent } else { muted })[\ (#t("netto", "net"))]
   let description(s) = if hairline { lines(s) } else { strong(lines(s)) }
-  let heads = if prices {
+  let heads = if prices and small-business {
+    (
+      table-head(t("Pos.", "Item")), align(left, table-head(t("Bezeichnung", "Description"))), table-head(t("Menge", "Qty")),
+      table-head(t("Einzelpreis", "Unit price")), table-head(t("Gesamtpreis", "Total")),
+    )
+  } else if prices {
     (
       table-head(t("Pos.", "Item")), align(left, table-head(t("Bezeichnung", "Description"))), table-head(t("Menge", "Qty")),
       table-head[#t("Einzelpreis", "Unit price")#net-note], table-head(t("USt.", "Tax")), table-head[#t("Gesamtpreis", "Total")#net-note],
@@ -354,14 +362,18 @@
   } else {
     (table-head(t("Pos.", "Item")), align(left, table-head(t("Bezeichnung", "Description"))), table-head(t("Menge", "Qty")))
   }
-  let body = item-rows.map(r => if prices {
+  let body = item-rows.map(r => if prices and small-business {
+    (r.at(0), description(r.at(1)), r.at(2), r.at(3), r.at(5))
+  } else if prices {
     (r.at(0), description(r.at(1)), r.at(2), r.at(3), r.at(4), r.at(5))
   } else {
     (r.at(0), description(r.at(1)), r.at(2))
   }).flatten()
   styled-table(
-    if prices { (auto, 1fr, auto, auto, auto, auto) } else { (auto, 1fr, auto) },
-    if prices {
+    if prices and small-business { (auto, 1fr, auto, auto, auto) } else if prices { (auto, 1fr, auto, auto, auto, auto) } else { (auto, 1fr, auto) },
+    if prices and small-business {
+      (center + horizon, left + horizon, right + horizon, right + horizon, right + horizon)
+    } else if prices {
       (center + horizon, left + horizon, right + horizon, right + horizon, right + horizon, right + horizon)
     } else {
       (center + horizon, left + horizon, right + horizon)
@@ -403,16 +415,21 @@
 }))
 
 {% if d.totals %}// Totals: net, one line per VAT rate (with the tax category letter only when the document mixes
-// categories, then with a legend) and the total.
+// categories, then with a legend) and the total. Below them the VAT notes: exemption (§ 4 UStG),
+// reverse charge (§ 13b UStG) or small-business scheme (§ 19 UStG, no net/VAT lines).
 #let tax-rows = (
 {% for tax in d.totals.taxes %}  ([#t("zzgl. Umsatzsteuer ", "plus VAT ")#"{{ tax.rate }}"{% if d.totals.mixed %} (#"{{ tax.cat }}"){% endif %}], "{{ tax.amount }}"),
 {% endfor %})
 #let totals-block(total-label, due-label: none) = {
-  sums-block((t("Gesamtpreis netto", "Total net"), "{{ d.totals.net }}"), tax-rows, total-label, "{{ d.totals.gross }}", due-label: due-label)
+  sums-block(({% if d.totals.smallBusiness %}t("Summe", "Subtotal"){% else %}t("Gesamtpreis netto", "Total net"){% endif %}, "{{ d.totals.net }}"), tax-rows, total-label, "{{ d.totals.gross }}", due-label: due-label)
   {% if d.totals.exempt %}v(2mm)
   small("{{ settings.exemptionReason }}")
+  {% endif %}{% if d.totals.reverseCharge %}v({% if d.totals.exempt %}1mm{% else %}2mm{% endif %})
+  small("{{ settings.reverseChargeReason }}")
+  {% endif %}{% if d.totals.smallBusiness %}v(2mm)
+  small("{{ settings.smallBusinessReason }}")
   {% endif %}{% if d.totals.mixed %}v(1mm)
-  small(t("Steuerkategorie: S = steuerpflichtig, E = steuerbefreit", "Tax category: S = standard rate, E = exempt"))
+  small("{{ d.totals.legend }}")
   {% endif %}
 }
 {% endif %}

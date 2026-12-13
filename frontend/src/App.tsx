@@ -377,7 +377,13 @@ function AppRoutes() {
 
   const documentIssues = spec.kind === 'invoice'
     ? [...invoiceIssues, ...duplicate(invoice.number, 'invoice')]
-    : [...requiredIssues(spec, settings, drafts[spec.kind as DocDataKind]), ...exampleDataIssues(settings, false), ...duplicate(drafts[spec.kind as DocDataKind].number, spec.kind)]
+    : [
+        ...requiredIssues(spec, settings, drafts[spec.kind as DocDataKind]),
+        // credit notes carry an e-invoice XML (TypeCode 381) as well
+        ...(spec.kind === 'credit-note' ? validateInvoice(settings, drafts['credit-note'], 'credit-note') : []),
+        ...exampleDataIssues(settings, false),
+        ...duplicate(drafts[spec.kind as DocDataKind].number, spec.kind),
+      ]
   const initialEditorZone = onSender
     ? 'sender'
     : !initial

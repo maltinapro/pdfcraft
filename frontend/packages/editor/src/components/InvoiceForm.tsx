@@ -91,7 +91,7 @@ export function InvoiceForm({ invoice, settings, onChange, zone }: Props) {
 
       {zone === 'recipient' && <PostageSection postage={invoice.postage} onChange={(postage) => onChange({ ...invoice, postage })} />}
 
-      {zone === 'items' && <ItemsEditor items={invoice.items} onChange={(items) => onChange({ ...invoice, items })} />}
+      {zone === 'items' && <ItemsEditor items={invoice.items} onChange={(items) => onChange({ ...invoice, items })} vatScheme={settings.vatScheme} />}
     </div>
   )
 }

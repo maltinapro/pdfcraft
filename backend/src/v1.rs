@@ -4,7 +4,9 @@
 use crate::config;
 use crate::documents::{self, Document, Kind};
 use crate::einvoice;
-use crate::invoice::{check_invoice, check_settings, file_stem, Errors, Invoice, Settings};
+use crate::invoice::{
+    check_invoice, check_settings, check_vat_notes, file_stem, Errors, Invoice, Settings,
+};
 use crate::store::{self, Client};
 use crate::{decode_assets, render_pdf, render_pdf_with_zones, ApiError, ZoneRect};
 use axum::{
@@ -349,6 +351,7 @@ pub(crate) async fn single(
     let mut errors = Errors::default();
     let settings = check_settings(&req.settings, &mut errors);
     let invoice = check_invoice(&req.invoice, "invoice", &mut errors);
+    check_vat_notes(&req.settings, &req.invoice.items, &mut errors);
     if !errors.0.is_empty() {
         return Err(validation_error(errors));
     }
@@ -603,6 +606,9 @@ pub(crate) async fn document_single(
 
     let mut errors = Errors::default();
     let settings = check_settings(&req.settings, &mut errors);
+    if kind.has_prices() {
+        check_vat_notes(&req.settings, &req.document.items, &mut errors);
+    }
     if !errors.0.is_empty() {
         return Err(validation_error(errors));
     }
@@ -672,6 +678,13 @@ pub(crate) async fn document_bulk(
 
     let mut errors = Errors::default();
     let settings = check_settings(&req.settings, &mut errors);
+    if kind.has_prices() {
+        check_vat_notes(
+            &req.settings,
+            req.documents.iter().flat_map(|doc| &doc.items),
+            &mut errors,
+        );
+    }
     if !errors.0.is_empty() {
         return Err(validation_error(errors));
     }
@@ -747,6 +760,11 @@ pub(crate) async fn bulk(
         .enumerate()
         .map(|(i, inv)| check_invoice(inv, &format!("invoices[{i}]"), &mut errors))
         .collect();
+    check_vat_notes(
+        &req.settings,
+        req.invoices.iter().flat_map(|inv| &inv.items),
+        &mut errors,
+    );
     if !errors.0.is_empty() {
         return Err(validation_error(errors));
     }
