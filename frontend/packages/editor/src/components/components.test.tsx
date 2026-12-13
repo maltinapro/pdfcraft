@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { FormIssuesContext, errorId, type FormIssuesValue } from './FormIssues'
-import { SelectField, TextField } from './ui/Field'
+import { SearchSelectField, SelectField, TextField, matchesQuery } from './ui/Field'
 import { Stepper } from './editor/Stepper'
 import { ZoneOverlay } from './editor/ZoneOverlay'
 import { IssueSummary, PreviewPaused } from './workspace/IssueSummary'
@@ -48,6 +48,27 @@ describe('Field components', () => {
 
   it('build stable ids from field paths', () => {
     expect(errorId('items[0].price')).toBe('err-items-0-price')
+  })
+})
+
+describe('SearchSelectField', () => {
+  const label = 'VATEX-EU-132-1G – Art. 132 Abs. 1 Buchst. g RL 2006/112/EG'
+
+  it('renders a combobox that shows the selected label and keeps the list closed', () => {
+    const html = renderToStaticMarkup(createElement(SearchSelectField, { label: 'Code', value: 'a', onChange: () => {}, options: [{ value: 'a', label: 'Alpha' }] }))
+    expect(html).toContain('role="combobox"')
+    expect(html).toContain('aria-expanded="false"')
+    expect(html).toContain('value="Alpha"')
+    expect(html).not.toContain('role="listbox"')
+  })
+
+  it('matches by code, article or letter, ignoring case, spacing and punctuation', () => {
+    for (const query of ['132', '132 1g', '132(1)(g)', 'vatex eu 132-1g', 'BUCHST. G', 'rl 2006']) {
+      expect(matchesQuery(label, query), query).toBe(true)
+    }
+    for (const query of ['143', '132 1h', 'xyz']) {
+      expect(matchesQuery(label, query), query).toBe(false)
+    }
   })
 })
 

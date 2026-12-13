@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Field, SelectField, TextAreaField, TextField } from './ui/Field'
+import { Field, SearchSelectField, SelectField, TextAreaField, TextField } from './ui/Field'
 import { useFieldProps } from './FormIssues'
 import { tr, useLang } from '../lib/i18n'
 import {
@@ -190,7 +190,7 @@ export function SettingsForm({ settings, onChange, forInvoice = true, pricedItem
                 onChange={(v) => set('smallBusinessReason', v)}
                 hint={tr('Wird auf dem Dokument gedruckt und in die E-Rechnung übernommen.', 'Printed on the document and copied into the e-invoice.')}
               />
-              <SelectField
+              <SearchSelectField
                 field="settings.smallBusinessReasonCode"
                 label={tr('Code der Befreiung (optional)', 'Exemption code (optional)')}
                 value={settings.smallBusinessReasonCode}
@@ -214,7 +214,7 @@ export function SettingsForm({ settings, onChange, forInvoice = true, pricedItem
                   'For “exempt” items. Name the provision that applies, e.g. “Steuerfrei nach § 4 Nr. 14 UStG”.',
                 )}
               />
-              <SelectField
+              <SearchSelectField
                 field="settings.exemptionReasonCode"
                 label={tr('Code der Steuerbefreiung (optional)', 'Exemption code (optional)')}
                 value={settings.exemptionReasonCode}

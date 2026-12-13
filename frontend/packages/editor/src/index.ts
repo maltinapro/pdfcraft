@@ -21,4 +21,4 @@ export * from './lib/i18n'
 export { downloadBlob } from './lib/download'
 
 // Building blocks the host app can reuse
-export { Field, SelectField, TextAreaField, TextField } from './components/ui/Field'
+export { Field, SearchSelectField, SelectField, TextAreaField, TextField } from './components/ui/Field'
