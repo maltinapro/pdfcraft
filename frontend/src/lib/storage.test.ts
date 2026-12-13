@@ -55,6 +55,28 @@ describe('parseConfig', () => {
     expect(legacy.settings.vatScheme).toBe('regular')
   })
 
+  it('keeps a known VATEX exemption code and drops unknown ones', () => {
+    const invoice = defaultInvoice()
+    const known = parseConfig({
+      schemaVersion: 1,
+      settings: { ...DEFAULT_SETTINGS, exemptionReasonCode: 'VATEX-EU-132-1G', smallBusinessReasonCode: 'VATEX-EU-309' },
+      invoice,
+    })
+    expect(known.settings.exemptionReasonCode).toBe('VATEX-EU-132-1G')
+    expect(known.settings.smallBusinessReasonCode).toBe('VATEX-EU-309')
+
+    const unknown = parseConfig({
+      schemaVersion: 1,
+      settings: { ...DEFAULT_SETTINGS, exemptionReasonCode: 'VATEX-EU-AE', smallBusinessReasonCode: 'x' },
+      invoice,
+    })
+    expect(unknown.settings.exemptionReasonCode).toBe('')
+    expect(unknown.settings.smallBusinessReasonCode).toBe('')
+
+    const legacy = parseConfig({ schemaVersion: 1, settings: { sender: DEFAULT_SETTINGS.sender }, invoice })
+    expect(legacy.settings.exemptionReasonCode).toBe('')
+  })
+
   it('preserves a selected design', () => {
     const config = parseConfig({
       schemaVersion: 1,

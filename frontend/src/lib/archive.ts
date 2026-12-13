@@ -189,6 +189,8 @@ export function groupBySettings(entries: ArchiveEntry[], current: Settings): { s
           ...entry.settings,
           design: DESIGNS.some((d) => d.value === entry.settings?.design) ? entry.settings.design : 'classic',
           vatScheme: entry.settings.vatScheme === 'small-business' ? 'small-business' : 'regular',
+          exemptionReasonCode: entry.settings.exemptionReasonCode ?? '',
+          smallBusinessReasonCode: entry.settings.smallBusinessReasonCode ?? '',
           logo: current.logo,
           signature: current.signature,
         }

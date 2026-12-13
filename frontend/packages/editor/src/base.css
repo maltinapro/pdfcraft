@@ -121,6 +121,29 @@ a.btn { text-decoration: none; }
 
 .field textarea { min-height: 96px; padding: 12px; resize: vertical; }
 
+/* Searchable select: the list opens right below the input */
+.combo { position: relative; display: flex; flex-direction: column; }
+.combo-list {
+  position: absolute;
+  z-index: 10;
+  top: 100%;
+  left: 0;
+  right: 0;
+  max-height: 260px;
+  margin: 2px 0 0;
+  padding: 4px 0;
+  overflow-y: auto;
+  border: 1px solid var(--color-outline);
+  border-radius: var(--radius-m);
+  background: var(--color-surface-container-high);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+  list-style: none;
+}
+.combo-list li { padding: 10px 16px; cursor: pointer; font-size: var(--type-body-m); }
+.combo-list li[aria-selected='true'] { font-weight: 600; }
+.combo-list li.combo-active { background: var(--color-surface-container-highest); outline: 1px solid var(--color-outline-variant); outline-offset: -1px; }
+.combo-list li.combo-empty { color: var(--color-on-surface-variant); cursor: default; }
+
 .field input:focus,
 .field select:focus,
 .field textarea:focus {

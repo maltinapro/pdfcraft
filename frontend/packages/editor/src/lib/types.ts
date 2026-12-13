@@ -57,12 +57,16 @@ export interface Settings {
   closing: string
   paymentDays: number
   exemptionReason: string
+  /** Optional VATEX code (BT-121) sent next to `exemptionReason` for exempt items; empty = none. */
+  exemptionReasonCode: string
   /** `small-business` ignores the items' VAT treatment: no VAT is charged (§ 19 UStG). */
   vatScheme: VatScheme
   /** Note printed for reverse-charge items (§ 13b UStG). */
   reverseChargeReason: string
   /** Note printed under the small-business scheme (§ 19 UStG). */
   smallBusinessReason: string
+  /** Optional VATEX code (BT-121) under the small-business scheme; empty = none. */
+  smallBusinessReasonCode: string
   bank: Bank
   zugferd: boolean
   /** `en16931` for businesses, `xrechnung` for German public buyers. */
@@ -183,6 +187,92 @@ export const VAT_SCHEMES = [
 
 export const TAX_CATEGORIES = ['standard', 'exempt', 'reverse-charge'] as const
 
+/**
+ * VAT exemption reason codes (BT-121, VATEX list) for tax category E; the backend allows the same
+ * values (`VATEX_EXEMPT_CODES` in `invoice.rs`). The empty string sends no code.
+ */
+export const VATEX_EXEMPT_CODES = [
+  'VATEX-EU-79-C',
+  'VATEX-EU-132',
+  'VATEX-EU-132-1A',
+  'VATEX-EU-132-1B',
+  'VATEX-EU-132-1C',
+  'VATEX-EU-132-1D',
+  'VATEX-EU-132-1E',
+  'VATEX-EU-132-1F',
+  'VATEX-EU-132-1G',
+  'VATEX-EU-132-1H',
+  'VATEX-EU-132-1I',
+  'VATEX-EU-132-1J',
+  'VATEX-EU-132-1K',
+  'VATEX-EU-132-1L',
+  'VATEX-EU-132-1M',
+  'VATEX-EU-132-1N',
+  'VATEX-EU-132-1O',
+  'VATEX-EU-132-1P',
+  'VATEX-EU-132-1Q',
+  'VATEX-EU-135-1',
+  'VATEX-EU-143',
+  'VATEX-EU-143-1A',
+  'VATEX-EU-143-1B',
+  'VATEX-EU-143-1C',
+  'VATEX-EU-143-1D',
+  'VATEX-EU-143-1E',
+  'VATEX-EU-143-1F',
+  'VATEX-EU-143-1FA',
+  'VATEX-EU-143-1G',
+  'VATEX-EU-143-1H',
+  'VATEX-EU-143-1I',
+  'VATEX-EU-143-1J',
+  'VATEX-EU-143-1K',
+  'VATEX-EU-143-1L',
+  'VATEX-EU-144',
+  'VATEX-EU-146-1E',
+  'VATEX-EU-148',
+  'VATEX-EU-148-A',
+  'VATEX-EU-148-B',
+  'VATEX-EU-148-C',
+  'VATEX-EU-148-D',
+  'VATEX-EU-148-E',
+  'VATEX-EU-148-F',
+  'VATEX-EU-148-G',
+  'VATEX-EU-151',
+  'VATEX-EU-151-1A',
+  'VATEX-EU-151-1AA',
+  'VATEX-EU-151-1B',
+  'VATEX-EU-151-1C',
+  'VATEX-EU-151-1D',
+  'VATEX-EU-151-1E',
+  'VATEX-EU-153',
+  'VATEX-EU-159',
+  'VATEX-EU-309',
+] as const
+
+/** Options of the VATEX select: no code first. */
+export function vatexOptions(): Array<{ value: string; label: string }> {
+  return [
+    { value: '', label: tr('Kein Code', 'No code') },
+    ...VATEX_EXEMPT_CODES.map((code) => ({ value: code, label: vatexLabel(code) })),
+  ]
+}
+
+/** Article reference of a VATEX code for the select, e.g. `VATEX-EU-132-1G` -> `Art. 132 Abs. 1 Buchst. g RL 2006/112/EG`. */
+export function vatexLabel(code: string): string {
+  const [article, ...rest] = code.replace('VATEX-EU-', '').split('-')
+  let section = ''
+  let point = ''
+  for (const token of rest) {
+    const match = /^(\d*)([A-Z]*)$/.exec(token)
+    if (match) {
+      section = match[1] || section
+      point = match[2].toLowerCase() || point
+    }
+  }
+  const de = `Art. ${article}${section ? ` Abs. ${section}` : ''}${point ? ` Buchst. ${point}` : ''} RL 2006/112/EG`
+  const en = `Art. ${article}${section ? `(${section})` : ''}${point ? `(${point})` : ''} Directive 2006/112/EC`
+  return `${code} – ${tr(de, en)}`
+}
+
 type VatNotes = Pick<Settings, 'exemptionReason' | 'reverseChargeReason' | 'smallBusinessReason'>
 
 /**
@@ -265,9 +355,11 @@ export const DEFAULT_SETTINGS: Settings = {
   closing: 'Vielen Dank für Ihren Auftrag.',
   paymentDays: 14,
   exemptionReason: VAT_NOTES.de.exemptionReason,
+  exemptionReasonCode: '',
   vatScheme: 'regular',
   reverseChargeReason: VAT_NOTES.de.reverseChargeReason,
   smallBusinessReason: VAT_NOTES.de.smallBusinessReason,
+  smallBusinessReasonCode: '',
   bank: { name: 'Musterbank', iban: 'DE07100202005821158846', bic: 'EXAMPLEBICX' },
   zugferd: true,
   einvoiceProfile: 'en16931',

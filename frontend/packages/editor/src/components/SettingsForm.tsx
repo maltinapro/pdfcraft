@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Field, SelectField, TextAreaField, TextField } from './ui/Field'
+import { Field, SearchSelectField, SelectField, TextAreaField, TextField } from './ui/Field'
 import { useFieldProps } from './FormIssues'
 import { tr, useLang } from '../lib/i18n'
 import {
@@ -15,6 +15,7 @@ import {
   type Settings,
   VAT_SCHEMES,
   type VatScheme,
+  vatexOptions,
   withLocale,
 } from '../lib/types'
 import type { ZoneId } from '../lib/documents'
@@ -181,13 +182,26 @@ export function SettingsForm({ settings, onChange, forInvoice = true, pricedItem
             )}
           />
           {settings.vatScheme === 'small-business' ? (
-            <TextField
-              field="settings.smallBusinessReason"
-              label={tr('Hinweis Kleinunternehmer', 'Small business note')}
-              value={settings.smallBusinessReason}
-              onChange={(v) => set('smallBusinessReason', v)}
-              hint={tr('Wird auf dem Dokument gedruckt und in die E-Rechnung übernommen.', 'Printed on the document and copied into the e-invoice.')}
-            />
+            <>
+              <TextField
+                field="settings.smallBusinessReason"
+                label={tr('Hinweis Kleinunternehmer', 'Small business note')}
+                value={settings.smallBusinessReason}
+                onChange={(v) => set('smallBusinessReason', v)}
+                hint={tr('Wird auf dem Dokument gedruckt und in die E-Rechnung übernommen.', 'Printed on the document and copied into the e-invoice.')}
+              />
+              <SearchSelectField
+                field="settings.smallBusinessReasonCode"
+                label={tr('Code der Befreiung (optional)', 'Exemption code (optional)')}
+                value={settings.smallBusinessReasonCode}
+                onChange={(v) => set('smallBusinessReasonCode', v)}
+                options={vatexOptions()}
+                hint={tr(
+                  'Maschinenlesbarer Grund (BT-121) in der E-Rechnung. Die Liste hat keinen Code, der § 19 UStG nennt; ohne Code gilt nur der Hinweistext. Welcher Code passt, klären Sie mit Ihrer Steuerberatung.',
+                  'Machine-readable reason (BT-121) in the e-invoice. The list has no code that names § 19 UStG; without a code only the note text applies. Ask your tax adviser which code fits.',
+                )}
+              />
+            </>
           ) : (
             <>
               <TextField
@@ -198,6 +212,17 @@ export function SettingsForm({ settings, onChange, forInvoice = true, pricedItem
                 hint={tr(
                   'Für Positionen „steuerfrei“. Nennen Sie die zutreffende Vorschrift, z. B. „Steuerfrei nach § 4 Nr. 14 UStG“.',
                   'For “exempt” items. Name the provision that applies, e.g. “Steuerfrei nach § 4 Nr. 14 UStG”.',
+                )}
+              />
+              <SearchSelectField
+                field="settings.exemptionReasonCode"
+                label={tr('Code der Steuerbefreiung (optional)', 'Exemption code (optional)')}
+                value={settings.exemptionReasonCode}
+                onChange={(v) => set('exemptionReasonCode', v)}
+                options={vatexOptions()}
+                hint={tr(
+                  'Maschinenlesbarer Grund (BT-121) in der E-Rechnung, zusätzlich zum Hinweis. Der Code gilt für das ganze Dokument; der Hinweis bleibt nötig. Welcher Code zu Ihrer Befreiung passt, klären Sie mit Ihrer Steuerberatung.',
+                  'Machine-readable reason (BT-121) in the e-invoice, in addition to the note. The code applies to the whole document and the note is still needed. Ask your tax adviser which code fits your exemption.',
                 )}
               />
               <TextField

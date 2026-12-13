@@ -12,6 +12,7 @@ import {
   parsePostage,
   type Settings,
   tr,
+  VATEX_EXEMPT_CODES,
 } from '@maltinapro/pdfcraft-editor'
 
 export { isObj, mergeObject, parsePostage, type Obj }
@@ -48,6 +49,9 @@ export function parseConfig(raw: unknown): AppConfig {
   if (!DESIGNS.some(({ value }) => value === settings.design)) settings.design = DEFAULT_SETTINGS.design
   if (settings.footerMode !== 'structured') settings.footerMode = DEFAULT_SETTINGS.footerMode
   if (settings.vatScheme !== 'small-business') settings.vatScheme = DEFAULT_SETTINGS.vatScheme
+  for (const key of ['exemptionReasonCode', 'smallBusinessReasonCode'] as const) {
+    if (!(VATEX_EXEMPT_CODES as readonly string[]).includes(settings[key])) settings[key] = ''
+  }
   settings.logo = isObj(raw.settings) ? parseLogo(raw.settings.logo) : null
   settings.signature = isObj(raw.settings) ? parseLogo(raw.settings.signature) : null
 

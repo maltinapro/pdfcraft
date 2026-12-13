@@ -35,6 +35,66 @@ pub(crate) const TAX_RATES: &[i64] = &[19, 7, 0];
 pub(crate) const VAT_SCHEMES: &[&str] = &["regular", "small-business"];
 /// VAT treatment of an item: `standard` (19 / 7 %), `exempt` (§ 4 UStG), `reverse-charge` (§ 13b UStG).
 pub(crate) const TAX_CATEGORIES: &[&str] = &["standard", "exempt", "reverse-charge"];
+/// VAT exemption reason codes (BT-121, CEF code list VATEX) that fit tax category E for a seller in
+/// Germany: the exemption articles of Directive 2006/112/EC. The codes of the other categories
+/// (`VATEX-EU-AE`, `-G`, `-IC`, `-O`), the acquisition codes and the national French and Spanish codes
+/// are left out on purpose.
+pub(crate) const VATEX_EXEMPT_CODES: &[&str] = &[
+    "VATEX-EU-79-C",
+    "VATEX-EU-132",
+    "VATEX-EU-132-1A",
+    "VATEX-EU-132-1B",
+    "VATEX-EU-132-1C",
+    "VATEX-EU-132-1D",
+    "VATEX-EU-132-1E",
+    "VATEX-EU-132-1F",
+    "VATEX-EU-132-1G",
+    "VATEX-EU-132-1H",
+    "VATEX-EU-132-1I",
+    "VATEX-EU-132-1J",
+    "VATEX-EU-132-1K",
+    "VATEX-EU-132-1L",
+    "VATEX-EU-132-1M",
+    "VATEX-EU-132-1N",
+    "VATEX-EU-132-1O",
+    "VATEX-EU-132-1P",
+    "VATEX-EU-132-1Q",
+    "VATEX-EU-135-1",
+    "VATEX-EU-143",
+    "VATEX-EU-143-1A",
+    "VATEX-EU-143-1B",
+    "VATEX-EU-143-1C",
+    "VATEX-EU-143-1D",
+    "VATEX-EU-143-1E",
+    "VATEX-EU-143-1F",
+    "VATEX-EU-143-1FA",
+    "VATEX-EU-143-1G",
+    "VATEX-EU-143-1H",
+    "VATEX-EU-143-1I",
+    "VATEX-EU-143-1J",
+    "VATEX-EU-143-1K",
+    "VATEX-EU-143-1L",
+    "VATEX-EU-144",
+    "VATEX-EU-146-1E",
+    "VATEX-EU-148",
+    "VATEX-EU-148-A",
+    "VATEX-EU-148-B",
+    "VATEX-EU-148-C",
+    "VATEX-EU-148-D",
+    "VATEX-EU-148-E",
+    "VATEX-EU-148-F",
+    "VATEX-EU-148-G",
+    "VATEX-EU-151",
+    "VATEX-EU-151-1A",
+    "VATEX-EU-151-1AA",
+    "VATEX-EU-151-1B",
+    "VATEX-EU-151-1C",
+    "VATEX-EU-151-1D",
+    "VATEX-EU-151-1E",
+    "VATEX-EU-153",
+    "VATEX-EU-159",
+    "VATEX-EU-309",
+];
 /// Default VAT notes in the document language, used when the request leaves a note out.
 /// The § 13b note follows § 14a Abs. 5 UStG, the § 19 note § 34a Nr. 5 UStDV.
 pub(crate) struct VatNotes {
@@ -170,6 +230,10 @@ pub struct Settings {
     /// (`VAT exempt under § 4 UStG` for `en-de`).
     #[schema(default = "Steuerfrei nach § 4 UStG", max_length = 200)]
     pub exemption_reason: Option<String>,
+    /// Optional VAT exemption reason code (BT-121) for `exempt` items, sent in the e-invoice
+    /// next to the text. One of the Directive 2006/112/EC exemption codes of the VATEX list
+    /// (for example `VATEX-EU-132-1G`); empty or omitted sends no code.
+    pub exemption_reason_code: Option<String>,
     /// `regular` charges VAT per item. `small-business` (§ 19 UStG) charges no VAT on the
     /// whole document: the items' `taxRate`/`taxCategory` are ignored, every line is
     /// tax category E with `smallBusinessReason` as the exemption reason.
@@ -191,6 +255,10 @@ pub struct Settings {
         max_length = 200
     )]
     pub small_business_reason: Option<String>,
+    /// Optional VAT exemption reason code (BT-121) under the `small-business` scheme, same
+    /// allowed values as `exemptionReasonCode`; empty or omitted sends no code. The VATEX list
+    /// has no code that names § 19 UStG, so none is chosen by default.
+    pub small_business_reason_code: Option<String>,
     pub bank: Bank,
     /// Attach the e-invoice XML to the PDF.
     #[schema(default = true)]
@@ -407,6 +475,13 @@ fn check_signature(sig: Option<&Logo>, e: &mut Errors) -> Option<String> {
     }
 }
 
+/// An optional VATEX code: omitted or empty means none.
+fn check_exemption_code(e: &mut Errors, path: &str, value: Option<&String>) {
+    if let Some(code) = value.filter(|v| !v.is_empty()) {
+        one_of(e, path, Some(code), VATEX_EXEMPT_CODES, "");
+    }
+}
+
 pub fn check_settings(s: &Settings, e: &mut Errors) -> CheckedSettings {
     let accent = match s.accent_color.as_deref() {
         None => "#1d4ed8".to_string(),
@@ -436,6 +511,16 @@ pub fn check_settings(s: &Settings, e: &mut Errors) -> CheckedSettings {
     let sender = &s.sender;
     let bank = &s.bank;
     let notes = default_vat_notes(s);
+    check_exemption_code(
+        e,
+        "settings.exemptionReasonCode",
+        s.exemption_reason_code.as_ref(),
+    );
+    check_exemption_code(
+        e,
+        "settings.smallBusinessReasonCode",
+        s.small_business_reason_code.as_ref(),
+    );
     let data = json!({
         "accentColor": accent,
         "font": one_of(e, "settings.font", s.font.as_ref(), FONTS, FONTS[0]),

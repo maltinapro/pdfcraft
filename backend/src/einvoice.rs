@@ -466,6 +466,13 @@ pub fn prepare(
         raw.exemption_reason.as_deref().unwrap_or(notes.exemption)
     }
     .trim();
+    // exemption reason code (BT-121) of category E, already checked against the allow-list
+    let exempt_code = if small_business {
+        raw.small_business_reason_code.as_deref()
+    } else {
+        raw.exemption_reason_code.as_deref()
+    }
+    .filter(|code| !code.is_empty());
     let reverse_charge_reason = raw
         .reverse_charge_reason
         .as_deref()
@@ -766,8 +773,12 @@ pub fn prepare(
         }
         element(&mut x, "ram:BasisAmount", &xml_amount(g.basis));
         element(&mut x, "ram:CategoryCode", g.cat.code());
-        if g.cat == Category::ReverseCharge {
-            element(&mut x, "ram:ExemptionReasonCode", "VATEX-EU-AE");
+        match (g.cat, exempt_code) {
+            (Category::ReverseCharge, _) => {
+                element(&mut x, "ram:ExemptionReasonCode", "VATEX-EU-AE")
+            }
+            (Category::Exempt, Some(code)) => element(&mut x, "ram:ExemptionReasonCode", code),
+            _ => {}
         }
         element(
             &mut x,
