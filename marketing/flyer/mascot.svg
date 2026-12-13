@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Mascot only, derived from frontend/public/logo.svg (paths 5-14):
+<!-- Mascot only, derived from frontend/public/logo.svg (group id="mascot"):
      no sticker outline, shadow or wordmark. The outline path has id="outline"
      so flyer.typ can recolour it for the dark back side. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="429" height="342" viewBox="294 218 429 342">
