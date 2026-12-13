@@ -94,7 +94,7 @@ export function PaperEditor({
   const workspaceRef = useRef<HTMLDivElement>(null)
 
   const blocking = useMemo(() => issues.some((issue) => issue.blocking), [issues])
-  const { previewUrl, pdfBlob, pdfZones, pendingPdf, loading, error, setError, serverIssues, pageCount, setPageCount, pendingReady } = usePreview({ data, blocking, render })
+  const { previewUrl, pdfBlob, pdfZones, pendingPdf, loading, error, renderNow, serverIssues, pageCount, setPageCount, pendingReady } = usePreview({ data, blocking, render })
 
   const allIssues = useMemo(() => {
     const covered = new Set(issues.map((issue) => issue.field).filter(Boolean))
@@ -278,18 +278,23 @@ export function PaperEditor({
 
 
 
-  const download = () => {
+  const downloading = useRef(false)
+  const download = async () => {
     if (paused) {
       revealProblems()
       return
     }
-    if (loading || !pdfBlob) {
-      setError(tr('Die Vorschau wird noch erstellt. Bitte gleich erneut versuchen.', 'The preview is still being created. Please try again in a moment.'))
-      return
+    if (downloading.current) return
+    downloading.current = true
+    try {
+      const blob = await renderNow()
+      if (!blob) return
+      downloadBlob(blob, `${fileName}.pdf`)
+      setIssued(onDownloaded?.() ?? null)
+      setDownloaded(true)
+    } finally {
+      downloading.current = false
     }
-    downloadBlob(pdfBlob, `${fileName}.pdf`)
-    setIssued(onDownloaded?.() ?? null)
-    setDownloaded(true)
   }
 
   const openPdf = () => {
@@ -318,7 +323,7 @@ export function PaperEditor({
   const onPreviewZone = (zone: ZoneId) => selectZone(zone)
 
   const downloadButton = isLastZone ? null : (
-    <button type="button" className="btn btn-primary header-download" onClick={download} aria-label={tr('PDF herunterladen', 'Download PDF')}>
+    <button type="button" className="btn btn-primary header-download" onClick={() => void download()} aria-label={tr('PDF herunterladen', 'Download PDF')}>
       <AppIcon name="download" size={20} />
       <span className="download-label">{tr('PDF herunterladen', 'Download PDF')}</span>
     </button>
@@ -365,6 +370,7 @@ export function PaperEditor({
           <aside className="sidebar editor-sidebar" ref={sidebarRef} {...swipeHandlers}>
             <Stepper zones={zones} active={activeZone} states={zoneStates} onSelect={selectZone} />
             {summary.length > 0 && <IssueSummary issues={summary} kind={kind} onJump={jumpTo} open={showAll} />}
+            {compact && !paused && error && <PreviewError message={error} />}
             {zonePanel}
             <EditorFooter
               active={activeZone}
@@ -373,7 +379,7 @@ export function PaperEditor({
               backupHref={backupHref}
               onBack={() => changeZone(-1)}
               onNext={() => changeZone(1)}
-              onCreate={download}
+              onCreate={() => void download()}
             />
           </aside>
         )}
