@@ -1237,6 +1237,18 @@ async fn renders_einvoice_conformance_corpus() {
         value["vatScheme"] = json!("small-business");
         value
     };
+    // test data: the code only has to be on the VATEX list, it is not a tax recommendation
+    let with_codes = |profile: &str, small_business: bool| {
+        let mut value = if small_business {
+            small_business_settings(profile)
+        } else {
+            settings(profile, "de-de")
+        };
+        value["exemptionReason"] = json!("Steuerfrei nach § 4 Nr. 18 UStG");
+        value["exemptionReasonCode"] = json!("VATEX-EU-132-1G");
+        value["smallBusinessReasonCode"] = json!("VATEX-EU-132");
+        value
+    };
     let invoice = |items: &serde_json::Value| {
         json!({
             "number": "2026-001", "date": "2026-01-31", "recipient": recipient, "items": items,
@@ -1355,6 +1367,34 @@ async fn renders_einvoice_conformance_corpus() {
             small_business_settings("xrechnung"),
             false,
             invoice(&exempt_items),
+        ),
+        (
+            "en16931-exempt-code",
+            "factur-x.xml",
+            with_codes("en16931", false),
+            false,
+            invoice(&exempt_items),
+        ),
+        (
+            "xrechnung-exempt-code",
+            "xrechnung.xml",
+            with_codes("xrechnung", false),
+            false,
+            invoice(&exempt_items),
+        ),
+        (
+            "en16931-small-business-code",
+            "factur-x.xml",
+            with_codes("en16931", true),
+            false,
+            invoice(&mixed_items),
+        ),
+        (
+            "credit-note-exempt-code",
+            "xrechnung.xml",
+            with_codes("xrechnung", false),
+            true,
+            credit_note(&exempt_items),
         ),
         (
             "credit-note-reverse-charge",

@@ -289,3 +289,73 @@ fn default_vat_notes_follow_the_document_language() {
     assert_eq!(settings["reverseChargeReason"], VAT_NOTES_DE.reverse_charge);
     assert!(e.0.is_empty(), "{:?}", e.0);
 }
+
+#[test]
+fn exemption_codes_are_sent_next_to_the_text() {
+    let inv = vat_invoice(
+        json!([
+            {"description": "A", "quantity": 1, "price": 100, "taxRate": 19},
+            {"description": "B", "quantity": 1, "price": 50, "taxCategory": "exempt"},
+            {"description": "C", "quantity": 1, "price": 20, "taxCategory": "reverse-charge"},
+        ]),
+        "DE987654321",
+    );
+    let raw = vat_settings(json!({
+        "exemptionReason": "Steuerfrei nach § 4 Nr. 18 UStG",
+        "exemptionReasonCode": "VATEX-EU-132-1G",
+        "smallBusinessReasonCode": "VATEX-EU-132",
+    }));
+    let (_, xml, problems) = prepare_vat(&raw, &inv, false);
+    assert!(problems.is_empty(), "{problems:?}");
+    // the code follows the category (CII order), only on category E; AE keeps its own code
+    assert!(xml.contains("<ram:ExemptionReason>Steuerfrei nach § 4 Nr. 18 UStG</ram:ExemptionReason><ram:BasisAmount>50.00</ram:BasisAmount><ram:CategoryCode>E</ram:CategoryCode><ram:ExemptionReasonCode>VATEX-EU-132-1G</ram:ExemptionReasonCode>"));
+    assert!(xml.contains("<ram:CategoryCode>AE</ram:CategoryCode><ram:ExemptionReasonCode>VATEX-EU-AE</ram:ExemptionReasonCode>"));
+    assert_eq!(xml.matches("ExemptionReasonCode>").count(), 4);
+
+    // under the small-business scheme the § 19 code is used, not the § 4 one
+    let mut raw = vat_settings(json!({
+        "vatScheme": "small-business",
+        "exemptionReasonCode": "VATEX-EU-132-1G",
+        "smallBusinessReasonCode": "VATEX-EU-132",
+    }));
+    raw.sender.vat_id.clear();
+    let (_, xml, problems) = prepare_vat(&raw, &inv, false);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert!(xml.contains("<ram:CategoryCode>E</ram:CategoryCode><ram:ExemptionReasonCode>VATEX-EU-132</ram:ExemptionReasonCode>"));
+    assert!(!xml.contains("VATEX-EU-132-1G"));
+    assert!(!xml.contains("VATEX-EU-AE"));
+
+    // an empty code sends none
+    let raw = vat_settings(json!({"exemptionReasonCode": "", "smallBusinessReasonCode": ""}));
+    let (_, xml, _) = prepare_vat(&raw, &inv, false);
+    assert_eq!(xml.matches("ExemptionReasonCode>").count(), 2);
+}
+
+#[test]
+fn exemption_codes_are_checked_against_the_allow_list() {
+    let check = |extra: Value| {
+        let mut e = Errors::default();
+        crate::invoice::check_settings(&vat_settings(extra), &mut e);
+        e.0
+    };
+    assert!(check(json!({})).is_empty());
+    assert!(check(json!({"exemptionReasonCode": "", "smallBusinessReasonCode": ""})).is_empty());
+    assert!(check(
+        json!({"exemptionReasonCode": "VATEX-EU-143-1FA", "smallBusinessReasonCode": "VATEX-EU-309"})
+    )
+    .is_empty());
+    for bad in [
+        "VATEX-EU-AE",
+        "VATEX-EU-O",
+        "vatex-eu-132",
+        " VATEX-EU-132",
+        "§ 4",
+    ] {
+        let errors = check(json!({"exemptionReasonCode": bad, "smallBusinessReasonCode": bad}));
+        assert_eq!(errors.len(), 2, "{bad}: {errors:?}");
+        assert!(
+            errors[0].starts_with("settings.exemptionReasonCode: must be one of: VATEX-EU-79-C,")
+        );
+        assert!(errors[1].starts_with("settings.smallBusinessReasonCode: must be one of:"));
+    }
+}

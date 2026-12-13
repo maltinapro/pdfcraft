@@ -66,7 +66,7 @@ const invoiceRecipientFields = [
 ] as const
 const itemFields = ['items', 'items[*].description', 'items[*].quantity', 'items[*].unit', 'items[*].price', 'items[*].taxRate', 'items[*].taxCategory'] as const
 /** VAT treatment settings, edited next to the items of every priced document. */
-const taxSettingsFields = ['settings.vatScheme', 'settings.exemptionReason', 'settings.reverseChargeReason', 'settings.smallBusinessReason'] as const
+const taxSettingsFields = ['settings.vatScheme', 'settings.exemptionReason', 'settings.exemptionReasonCode', 'settings.reverseChargeReason', 'settings.smallBusinessReason', 'settings.smallBusinessReasonCode'] as const
 
 const zone = (id: ZoneId, number: number, label: () => string, fields: readonly string[]): ZoneSpec => ({
   id,

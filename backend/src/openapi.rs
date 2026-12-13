@@ -168,6 +168,18 @@ fn inject_allowed_values(schemas: &mut Value, error_codes: &Value) {
         &mut schemas["Settings"]["properties"]["vatScheme"],
         json!(invoice::VAT_SCHEMES),
     );
+    // the empty string means "no code" and is accepted like an omitted field
+    let exemption_codes: Vec<&str> = std::iter::once("")
+        .chain(invoice::VATEX_EXEMPT_CODES.iter().copied())
+        .collect();
+    set_enum(
+        &mut schemas["Settings"]["properties"]["exemptionReasonCode"],
+        json!(exemption_codes),
+    );
+    set_enum(
+        &mut schemas["Settings"]["properties"]["smallBusinessReasonCode"],
+        json!(exemption_codes),
+    );
     set_enum(
         &mut schemas["Item"]["properties"]["taxCategory"],
         json!(invoice::TAX_CATEGORIES),
