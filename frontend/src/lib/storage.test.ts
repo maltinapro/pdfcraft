@@ -55,6 +55,26 @@ describe('parseConfig', () => {
     expect(legacy.settings.vatScheme).toBe('regular')
   })
 
+  it('restores intra-community and export items and fills the new notes for old files', () => {
+    const invoice = defaultInvoice()
+    const { intraCommunityReason: _i, exportReason: _e, ...oldSettings } = DEFAULT_SETTINGS
+    void _i
+    void _e
+    const config = parseConfig({
+      schemaVersion: 1,
+      settings: oldSettings,
+      invoice: {
+        ...invoice,
+        recipient: { ...invoice.recipient, country: 'NL' },
+        items: [{ ...invoice.items[0], taxCategory: 'intra-community' }, { ...invoice.items[0], taxCategory: 'export' }],
+      },
+    })
+    expect(config.invoice.items.map((i) => i.taxCategory)).toEqual(['intra-community', 'export'])
+    expect(config.invoice.recipient.country).toBe('NL')
+    expect(config.settings.intraCommunityReason).toBe(DEFAULT_SETTINGS.intraCommunityReason)
+    expect(config.settings.exportReason).toBe(DEFAULT_SETTINGS.exportReason)
+  })
+
   it('keeps a known VATEX exemption code and drops unknown ones', () => {
     const invoice = defaultInvoice()
     const known = parseConfig({

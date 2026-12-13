@@ -53,6 +53,7 @@ function str(value: unknown, max: number, required = false): string {
 
 function parseContact(input: unknown): Contact {
   if (!isObj(input)) throw invalid()
+  const country = str(input.country, MAX_SHORT)
   return {
     id: str(input.id, 64, true),
     name: str(input.name, MAX_SHORT, true),
@@ -61,6 +62,7 @@ function parseContact(input: unknown): Contact {
     vatId: str(input.vatId, MAX_SHORT),
     email: str(input.email, MAX_SHORT),
     buyerReference: str(input.buyerReference, MAX_SHORT),
+    ...(country ? { country } : {}),
   }
 }
 
@@ -283,6 +285,7 @@ export function masterDataFromArchive(archive: ArchiveEntry[]): MasterData {
       vatId: text(r.vatId, MAX_SHORT),
       email: text(r.email, MAX_SHORT),
       buyerReference: text(r.buyerReference, MAX_SHORT),
+      ...(text(r.country, MAX_SHORT) ? { country: text(r.country, MAX_SHORT) } : {}),
     }
     if (recipient.name && !contactKeys.has(contactKey(recipient))) {
       contactKeys.add(contactKey(recipient))

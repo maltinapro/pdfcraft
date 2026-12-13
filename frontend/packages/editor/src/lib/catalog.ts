@@ -24,6 +24,7 @@ export const recipientOf = (c: Contact): Recipient => ({
   name: c.name,
   address: c.address,
   city: c.city,
+  country: c.country ?? '',
   vatId: c.vatId,
   email: c.email,
   buyerReference: c.buyerReference,
@@ -36,7 +37,7 @@ const matches = (haystack: string, query: string) => {
 }
 
 export const searchContacts = (contacts: readonly Contact[], query: string): Contact[] =>
-  contacts.filter((c) => matches([c.name, c.address, c.city, c.vatId, c.email, c.buyerReference].join(' '), query))
+  contacts.filter((c) => matches([c.name, c.address, c.city, c.country ?? '', c.vatId, c.email, c.buyerReference].join(' '), query))
 
 export const searchArticles = (articles: readonly Article[], query: string): Article[] =>
   articles.filter((a) => matches(a.description, query))

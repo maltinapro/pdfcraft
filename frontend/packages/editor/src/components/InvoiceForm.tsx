@@ -1,9 +1,9 @@
-import { SelectField, TextField } from './ui/Field'
+import { SearchSelectField, SelectField, TextField } from './ui/Field'
 import { ItemsEditor } from './ItemsEditor'
 import { RecipientPicker } from './MasterDataPickers'
 import { PostageSection } from './PostageSection'
 import { tr, useLang } from '../lib/i18n'
-import { addIsoDays, type Invoice, type Recipient, type Settings } from '../lib/types'
+import { addIsoDays, countryOptions, type Invoice, type Recipient, type Settings } from '../lib/types'
 import type { ZoneId } from '../lib/documents'
 
 interface Props {
@@ -77,6 +77,13 @@ export function InvoiceForm({ invoice, settings, onChange, zone }: Props) {
         <TextField field="recipient.name" label={tr('Name', 'Name')} value={invoice.recipient.name} onChange={(v) => setRecipient('name', v)} />
         <TextField field="recipient.address" label={tr('Straße / Hausnummer', 'Street / house number')} value={invoice.recipient.address} onChange={(v) => setRecipient('address', v)} />
         <TextField field="recipient.city" label={tr('PLZ / Ort', 'Postcode / city')} value={invoice.recipient.city} onChange={(v) => setRecipient('city', v)} />
+        <SearchSelectField
+          field="recipient.country"
+          label={tr('Land', 'Country')}
+          value={invoice.recipient.country ?? ''}
+          onChange={(v) => setRecipient('country', v)}
+          options={countryOptions(invoice.recipient.country ?? '')}
+        />
         <TextField field="recipient.email" label={tr('E-Mail', 'E-mail')} type="email" value={invoice.recipient.email} onChange={(v) => setRecipient('email', v)} />
         <TextField field="recipient.vatId" label={tr('USt-IdNr.', 'VAT ID')} value={invoice.recipient.vatId} onChange={(v) => setRecipient('vatId', v)} hint={tr('Optional – bei Geschäftskunden, z. B. innerhalb der EU.', 'Optional – for business customers, e.g. within the EU.')} />
         <TextField

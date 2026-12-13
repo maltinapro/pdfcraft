@@ -14,6 +14,29 @@ describe('VAT treatments', () => {
     expect(requiredIssues(priced, settings, invoice).find((i) => i.field === 'settings.reverseChargeReason')?.blocking).toBe(true)
   })
 
+  it('asks for VAT IDs and an EU buyer country for intra-community supplies', () => {
+    const settings: Settings = { ...DEFAULT_SETTINGS, sender: { ...DEFAULT_SETTINGS.sender, vatId: '' }, intraCommunityReason: ' ' }
+    const invoice = { ...defaultInvoice(), items: [newItem({ description: 'Ware', taxCategory: 'intra-community' })] }
+    invoice.recipient = { ...invoice.recipient, vatId: '', country: '' }
+    expect(fields(validateInvoice(settings, invoice))).toEqual(expect.arrayContaining(['settings.sender.vatId', 'recipient.vatId', 'recipient.country']))
+    expect(requiredIssues(priced, settings, invoice).find((i) => i.field === 'settings.intraCommunityReason')?.blocking).toBe(true)
+
+    const complete = { ...invoice, recipient: { ...invoice.recipient, vatId: 'NL123456789B01', country: 'NL' } }
+    const ready = validateInvoice({ ...settings, sender: { ...settings.sender, vatId: 'DE123456789' } }, complete)
+    expect(fields(ready)).not.toEqual(expect.arrayContaining(['recipient.vatId', 'recipient.country']))
+    expect(fields(validateInvoice(settings, { ...complete, recipient: { ...complete.recipient, country: 'US' } }))).toContain('recipient.country')
+  })
+
+  it('needs the export note and warns when the buyer is in the EU', () => {
+    const settings: Settings = { ...DEFAULT_SETTINGS, exportReason: '' }
+    const invoice = { ...defaultInvoice(), items: [newItem({ description: 'Ware', taxCategory: 'export' })] }
+    invoice.recipient = { ...invoice.recipient, country: 'FR' }
+    expect(requiredIssues(priced, settings, invoice).find((i) => i.field === 'settings.exportReason')?.blocking).toBe(true)
+    expect(validateInvoice(settings, invoice).find((i) => i.field === 'recipient.country')?.level).toBe('warning')
+    const abroad = { ...invoice, recipient: { ...invoice.recipient, country: 'CH' } }
+    expect(fields(validateInvoice(settings, abroad))).not.toContain('recipient.country')
+  })
+
   it('needs the exemption reason only for exempt items', () => {
     const settings = { ...DEFAULT_SETTINGS, exemptionReason: '' }
     const standard = { ...defaultInvoice(), items: [newItem({ description: 'A' })] }
