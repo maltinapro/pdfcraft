@@ -69,6 +69,7 @@ export function PaperEditor({
   useLang()
   const documentKind = kind
   const forInvoice = kind === 'invoice'
+  const priced = forInvoice || docSpec(kind)?.items === 'priced'
   const data = useMemo(() => ({ kind, settings, document: doc }), [kind, settings, doc])
   const render = useCallback((signal: AbortSignal) => adapter.render({ kind, settings, document: doc }, signal), [adapter, kind, settings, doc])
   const zones = ZONES[documentKind]
@@ -243,11 +244,14 @@ export function PaperEditor({
         <SettingsForm settings={settings} onChange={onSettingsChange} forInvoice={forInvoice} zone={zone} senderSection={senderSection} />
       </>
     ) : (
-      forInvoice ? (
-        <InvoiceForm invoice={doc as Invoice} settings={settings} onChange={onDocumentChange} zone={zone} />
-      ) : (
-        <DocumentForm spec={docSpec(documentKind)!} doc={doc as Doc} zone={zone} onChange={onDocumentChange} />
-      )
+      <>
+        {forInvoice ? (
+          <InvoiceForm invoice={doc as Invoice} settings={settings} onChange={onDocumentChange} zone={zone} />
+        ) : (
+          <DocumentForm spec={docSpec(documentKind)!} doc={doc as Doc} vatScheme={settings.vatScheme} zone={zone} onChange={onDocumentChange} />
+        )}
+        {zone === 'items' && priced && <SettingsForm settings={settings} onChange={onSettingsChange} forInvoice={forInvoice} zone={zone} pricedItems />}
+      </>
     )
 
   const zonePanel = (

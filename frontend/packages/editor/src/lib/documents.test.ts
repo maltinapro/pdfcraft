@@ -28,14 +28,15 @@ const sharedSettings = [
 const invoiceSettings = ['settings.bank.name', 'settings.bank.iban', 'settings.bank.bic', 'settings.intro', 'settings.closing', 'settings.zugferd', 'settings.einvoiceProfile', 'settings.paymentDays']
 const recipient = ['recipient.name', 'recipient.address', 'recipient.city', 'postage']
 const einvoiceRecipient = ['recipient.email', 'recipient.vatId', 'recipient.buyerReference']
-const pricedItems = ['items', 'items[*].description', 'items[*].quantity', 'items[*].unit', 'items[*].price', 'items[*].taxRate']
+const pricedItems = ['items', 'items[*].description', 'items[*].quantity', 'items[*].unit', 'items[*].price', 'items[*].taxRate', 'items[*].taxCategory']
+const taxSettings = ['settings.vatScheme', 'settings.exemptionReason', 'settings.reverseChargeReason', 'settings.smallBusinessReason']
 const quantityItems = ['items', 'items[*].description', 'items[*].quantity', 'items[*].unit']
 
 const fieldsByKind: Record<DocKind, string[]> = {
-  invoice: [...sharedSettings, ...invoiceSettings, ...recipient, ...einvoiceRecipient, 'number', 'date', 'serviceDate', 'serviceDateFrom', 'serviceDateTo', 'dueDate', 'settings.exemptionReason', ...pricedItems],
-  'credit-note': [...sharedSettings, ...recipient, ...einvoiceRecipient, 'number', 'date', 'reference', 'referenceDate', 'reason', ...pricedItems, 'intro', 'closing'],
-  offer: [...sharedSettings, ...recipient, 'number', 'date', 'reference', 'validUntil', 'intro', ...pricedItems, 'closing'],
-  order: [...sharedSettings, ...recipient, 'number', 'date', 'reference', 'deliveryDate', 'intro', ...pricedItems, 'closing'],
+  invoice: [...sharedSettings, ...invoiceSettings, ...recipient, ...einvoiceRecipient, 'number', 'date', 'serviceDate', 'serviceDateFrom', 'serviceDateTo', 'dueDate', ...taxSettings, ...pricedItems],
+  'credit-note': [...sharedSettings, ...recipient, ...einvoiceRecipient, 'number', 'date', 'reference', 'referenceDate', 'reason', ...pricedItems, ...taxSettings, 'intro', 'closing'],
+  offer: [...sharedSettings, ...recipient, 'number', 'date', 'reference', 'validUntil', 'intro', ...pricedItems, ...taxSettings, 'closing'],
+  order: [...sharedSettings, ...recipient, 'number', 'date', 'reference', 'deliveryDate', 'intro', ...pricedItems, ...taxSettings, 'closing'],
   'delivery-note': [...sharedSettings, ...recipient, 'number', 'date', 'reference', 'deliveryDate', 'intro', ...quantityItems, 'closing'],
   letter: [...sharedSettings, ...recipient, 'date', 'reference', 'subject', 'body', 'closing'],
 }

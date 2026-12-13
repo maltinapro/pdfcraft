@@ -1499,9 +1499,21 @@ components:
           maximum: 1000000000
           minimum: -1000000000
           type: number
+        taxCategory:
+          description: |-
+            VAT treatment: `standard`, `exempt` (§ 4 UStG, tax category E) or `reverse-charge`
+            (§ 13b UStG, tax category AE). Without it a rate of 0 % means `exempt`, any other
+            rate `standard`. Ignored under `settings.vatScheme = small-business`.
+          enum:
+          - standard
+          - exempt
+          - reverse-charge
+          type: string
         taxRate:
           default: 19
-          description: Tax rate in percent.
+          description: |-
+            Tax rate in percent: 19 or 7 for `standard` items (default 19), 0 for `exempt` and
+            `reverse-charge` items (default 0).
           enum:
           - 19
           - 7
@@ -1934,7 +1946,9 @@ components:
           type: string
         exemptionReason:
           default: Steuerfrei nach § 4 UStG
-          description: Reason printed and sent in the e-invoice for items with a tax rate of 0 %.
+          description: |-
+            Note printed and sent in the e-invoice for `exempt` items (tax category E), e.g. the
+            § 4 UStG provision that applies.
           maxLength: 200
           type: string
         font:
@@ -1987,6 +2001,13 @@ components:
           maximum: 365
           minimum: 0
           type: integer
+        reverseChargeReason:
+          default: Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG)
+          description: |-
+            Note printed and sent in the e-invoice for `reverse-charge` items (tax category AE);
+            required when such an item is present.
+          maxLength: 200
+          type: string
         sender:
           $ref: '#/components/schemas/Sender'
         signature:
@@ -1994,6 +2015,21 @@ components:
           description: |-
             Handwritten signature printed below the closing text: PNG, JPEG, SVG or PDF (detected by content,
             at most 300 KB decoded). It is an image, not a cryptographic signature.
+        smallBusinessReason:
+          default: Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.
+          description: Note printed and sent in the e-invoice under the `small-business` scheme; required then.
+          maxLength: 200
+          type: string
+        vatScheme:
+          default: regular
+          description: |-
+            `regular` charges VAT per item. `small-business` (§ 19 UStG) charges no VAT on the
+            whole document: the items' `taxRate`/`taxCategory` are ignored, every line is
+            tax category E with `smallBusinessReason` as the exemption reason.
+          enum:
+          - regular
+          - small-business
+          type: string
         zugferd:
           default: true
           description: Attach the e-invoice XML to the PDF.

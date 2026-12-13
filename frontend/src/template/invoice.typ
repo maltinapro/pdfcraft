@@ -6,6 +6,7 @@
 #letterhead(
   {% if settings.sender.taxNr %}(t("Steuernummer", "Tax ID"), "{{ settings.sender.taxNr }}"),{% endif %}
   {% if settings.sender.vatId %}(t("USt-IdNr.", "VAT ID"), "{{ settings.sender.vatId }}"),{% endif %}
+  {% if invoice.totals.reverseCharge and invoice.recipient.vatId %}(t("USt-IdNr. Leistungsempfänger", "Customer VAT ID"), "{{ invoice.recipient.vatId }}"),{% endif %}
   (t("Leistungszeitraum", "Period of service"), "{{ invoice.serviceDateText }}"),
   {% if invoice.recipient.buyerReference %}(t("Käuferreferenz", "Buyer reference"), "{{ invoice.recipient.buyerReference }}"),{% endif %}
   date-label: t("Rechnungsdatum", "Invoice date"),

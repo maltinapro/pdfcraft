@@ -9,8 +9,8 @@
 use crate::dunning::{self, DunningFee, DunningInterest, DunningInvoice};
 use crate::einvoice::{self, describe_items, german_date};
 use crate::invoice::{
-    number, one_of, text, valid_date, Errors, Invoice, Item, Recipient, Settings, MAX_ITEMS,
-    MAX_LONG, MAX_SHORT, TAX_RATES, UNITS,
+    check_item_tax, number, one_of, text, valid_date, Errors, Invoice, Item, Recipient, Settings,
+    MAX_ITEMS, MAX_LONG, MAX_SHORT, UNITS,
 };
 use crate::postage::{self, Postage};
 use crate::report::{self, ReportMeta, ReportTable};
@@ -92,6 +92,11 @@ impl Kind {
 
     fn has_items(self) -> bool {
         !matches!(self, Kind::Letter | Kind::Dunning | Kind::Report)
+    }
+
+    /// Whether the document shows prices and VAT (not a delivery note).
+    pub(crate) fn has_prices(self) -> bool {
+        self.has_items() && self != Kind::DeliveryNote
     }
 
     fn has_number(self) -> bool {
@@ -208,6 +213,7 @@ pub fn check_document(kind: Kind, doc: &Document, english: bool, e: &mut Errors)
             "name": text(e, "document.recipient.name", &r.name, MAX_SHORT, has_recipient),
             "address": text(e, "document.recipient.address", &r.address, MAX_SHORT, has_recipient),
             "city": text(e, "document.recipient.city", &r.city, MAX_SHORT, has_recipient),
+            "vatId": text(e, "document.recipient.vatId", &r.vat_id, MAX_SHORT, false),
         },
         "reference": text(e, "document.reference", &doc.reference, MAX_SHORT, kind == Kind::CreditNote),
         "referenceDateText": optional_date(e, "document.referenceDate", &doc.reference_date),
@@ -225,33 +231,17 @@ pub fn check_document(kind: Kind, doc: &Document, english: bool, e: &mut Errors)
             e.add("document.items", &format!("needs 1 to {MAX_ITEMS} items"));
         }
         let mut checked_items = Vec::new();
-        let mut priced = Vec::new();
         for (i, item) in doc.items.iter().take(MAX_ITEMS).enumerate() {
             let ip = format!("document.items[{i}]");
-            let tax_rate = match item.tax_rate {
-                None => 19,
-                Some(t) if t.fract() == 0.0 && TAX_RATES.contains(&(t as i64)) => t as i64,
-                Some(_) => {
-                    e.add(&format!("{ip}.taxRate"), "must be one of: 19, 7, 0");
-                    19
-                }
-            };
-            let unit = one_of(e, &format!("{ip}.unit"), item.unit.as_ref(), UNITS, "pcs");
-            let quantity = number(e, &format!("{ip}.quantity"), item.quantity);
-            let price = number(e, &format!("{ip}.price"), item.price);
+            check_item_tax(item, &ip, e);
+            one_of(e, &format!("{ip}.unit"), item.unit.as_ref(), UNITS, "pcs");
+            number(e, &format!("{ip}.quantity"), item.quantity);
+            number(e, &format!("{ip}.price"), item.price);
             checked_items.push(json!({
                 "description": text(e, &format!("{ip}.description"), &item.description, MAX_LONG, true),
             }));
-            priced.push(Item {
-                description: String::new(),
-                quantity,
-                unit: Some(unit),
-                price,
-                tax_rate: Some(tax_rate as f64),
-            });
         }
         out["items"] = JsonValue::Array(checked_items);
-        describe_items(english, &priced, kind == Kind::CreditNote, &mut out);
     }
     if kind == Kind::Dunning {
         out["dunning"] = dunning::check(
@@ -299,6 +289,16 @@ pub fn build(
     mut assets: Vec<(String, Vec<u8>)>,
 ) -> (JsonValue, Vec<(String, Vec<u8>)>) {
     let mut data = json!({ "settings": settings, "doc": checked });
+    if kind.has_items() {
+        let english = data["settings"]["locale"] == "en-de";
+        describe_items(
+            english,
+            raw,
+            &doc.items,
+            kind == Kind::CreditNote,
+            &mut data["doc"],
+        );
+    }
     if kind != Kind::Report {
         postage::attach(doc.postage.as_ref(), &mut assets);
     }
@@ -386,10 +386,16 @@ mod tests {
     #[test]
     fn credit_note_amounts_are_negative() {
         let mut e = Errors::default();
-        let out = check_document(Kind::CreditNote, &sample(Kind::CreditNote), false, &mut e);
+        let doc = sample(Kind::CreditNote);
+        let checked = check_document(Kind::CreditNote, &doc, false, &mut e);
         assert!(e.0.is_empty(), "{:?}", e.0);
-        assert_eq!(out["totals"]["net"], "-21,00\u{a0}€");
-        assert_eq!(out["totals"]["gross"], "-24,99\u{a0}€");
+        let raw = Settings {
+            zugferd: Some(false),
+            ..Settings::default()
+        };
+        let (data, _) = build(Kind::CreditNote, &raw, json!({}), &doc, checked, vec![]);
+        assert_eq!(data["doc"]["totals"]["net"], "-21,00\u{a0}€");
+        assert_eq!(data["doc"]["totals"]["gross"], "-24,99\u{a0}€");
     }
 
     #[test]

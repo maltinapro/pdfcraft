@@ -29,6 +29,12 @@ export type Design = 'classic' | 'modern-minimal' | 'contrast'
 /** `free` prints `settings.footer`; `structured` builds contact, legal, bank and tax columns from the sender data. */
 export type FooterMode = 'free' | 'structured'
 
+/** `regular` charges VAT per item; `small-business` (§ 19 UStG) charges none on the whole document. */
+export type VatScheme = 'regular' | 'small-business'
+
+/** VAT treatment of one item: `standard` (19 % / 7 %), `exempt` (§ 4 UStG) or `reverse-charge` (§ 13b UStG). */
+export type TaxCategory = 'standard' | 'exempt' | 'reverse-charge'
+
 export interface Logo {
   fileName: string
   /** Base64 without the data URL prefix. */
@@ -51,6 +57,12 @@ export interface Settings {
   closing: string
   paymentDays: number
   exemptionReason: string
+  /** `small-business` ignores the items' VAT treatment: no VAT is charged (§ 19 UStG). */
+  vatScheme: VatScheme
+  /** Note printed for reverse-charge items (§ 13b UStG). */
+  reverseChargeReason: string
+  /** Note printed under the small-business scheme (§ 19 UStG). */
+  smallBusinessReason: string
   bank: Bank
   zugferd: boolean
   /** `en16931` for businesses, `xrechnung` for German public buyers. */
@@ -73,6 +85,8 @@ export interface InvoiceItem {
   unit: string
   price: number
   taxRate: number
+  /** `exempt` and `reverse-charge` always have `taxRate` 0, `standard` 19 or 7. */
+  taxCategory: TaxCategory
 }
 
 /** A bought Internetmarke (Deutsche Post franking mark). It is valid for one letter only. */
@@ -162,6 +176,28 @@ export const EINVOICE_PROFILES = [
 
 export const TAX_RATES = [19, 7, 0] as const
 
+export const VAT_SCHEMES = [
+  { value: 'regular', get label() { return tr('Regelbesteuerung (USt. je Position)', 'Regular VAT (per item)') } },
+  { value: 'small-business', get label() { return tr('Kleinunternehmerregelung (§ 19 UStG)', 'Small business scheme (§ 19 UStG)') } },
+] as const
+
+export const TAX_CATEGORIES = ['standard', 'exempt', 'reverse-charge'] as const
+
+export const DEFAULT_REVERSE_CHARGE_REASON = 'Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG)'
+export const DEFAULT_SMALL_BUSINESS_REASON = 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.'
+
+/** Keeps `taxRate` and `taxCategory` consistent (old data without a category: 0 % means exempt). */
+export function normalizeTax(taxRate: number, taxCategory: unknown): Pick<InvoiceItem, 'taxRate' | 'taxCategory'> {
+  const category = (TAX_CATEGORIES as readonly unknown[]).includes(taxCategory) ? (taxCategory as TaxCategory) : 'standard'
+  if (category === 'standard') return { taxRate, taxCategory: taxRate === 0 ? 'exempt' : 'standard' }
+  return { taxRate: 0, taxCategory: category }
+}
+
+/** Effective VAT rate of an item in percent (0 under the small-business scheme). */
+export function effectiveTaxRate(item: Pick<InvoiceItem, 'taxRate' | 'taxCategory'>, vatScheme: VatScheme): number {
+  return vatScheme === 'small-business' || item.taxCategory !== 'standard' ? 0 : item.taxRate
+}
+
 export const MAX_LOGO_BYTES = 300 * 1024
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -193,6 +229,9 @@ export const DEFAULT_SETTINGS: Settings = {
   closing: 'Vielen Dank für Ihren Auftrag.',
   paymentDays: 14,
   exemptionReason: 'Steuerfrei nach § 4 UStG',
+  vatScheme: 'regular',
+  reverseChargeReason: DEFAULT_REVERSE_CHARGE_REASON,
+  smallBusinessReason: DEFAULT_SMALL_BUSINESS_REASON,
   bank: { name: 'Musterbank', iban: 'DE07100202005821158846', bic: 'EXAMPLEBICX' },
   zugferd: true,
   einvoiceProfile: 'en16931',
@@ -201,15 +240,17 @@ export const DEFAULT_SETTINGS: Settings = {
 let itemCounter = 0
 export function newItem(partial: Partial<InvoiceItem> = {}): InvoiceItem {
   itemCounter += 1
-  return {
+  const item: InvoiceItem = {
     id: `item-${itemCounter}`,
     description: '',
     quantity: 1,
     unit: 'pcs',
     price: 0,
     taxRate: 19,
+    taxCategory: 'standard',
     ...partial,
   }
+  return { ...item, ...normalizeTax(item.taxRate, item.taxCategory) }
 }
 
 export function todayIso(): string {

@@ -41,7 +41,10 @@ function settingsField(path: string): Field | null {
     'settings.bank.bic': () => ({ label: 'BIC', area: bank() }),
     'settings.paymentDays': () => ({ label: tr('Zahlungsziel (Tage)', 'Payment term (days)'), area: details() }),
     'settings.signature': () => ({ label: tr('Unterschrift', 'Signature'), area: tr('Absender & Design › Unterschrift', 'Sender & design › Signature') }),
-    'settings.exemptionReason': () => ({ label: tr('Grund der Steuerbefreiung', 'Reason for tax exemption'), area: items() }),
+    'settings.exemptionReason': () => ({ label: tr('Hinweis Steuerbefreiung (§ 4 UStG)', 'Tax exemption note (§ 4 UStG)'), area: items() }),
+    'settings.vatScheme': () => ({ label: tr('Besteuerung', 'VAT scheme'), area: items() }),
+    'settings.reverseChargeReason': () => ({ label: tr('Hinweis Reverse Charge (§ 13b UStG)', 'Reverse charge note (§ 13b UStG)'), area: items() }),
+    'settings.smallBusinessReason': () => ({ label: tr('Hinweis Kleinunternehmer', 'Small business note'), area: items() }),
     'settings.accentColor': () => ({ label: tr('Akzentfarbe', 'Accent color'), area: design() }),
     'settings.font': () => ({ label: tr('Schriftart', 'Font'), area: design() }),
     'settings.locale': () => ({ label: tr('Dokumentsprache', 'Document language'), area: design() }),
@@ -107,6 +110,7 @@ function itemField(name: string, n: number): Field | null {
     unit: () => tr('Einheit', 'Unit'),
     price: () => tr('Einzelpreis (netto)', 'Unit price (net)'),
     taxRate: () => tr('USt.', 'VAT'),
+    taxCategory: () => tr('USt.', 'VAT'),
   }
   const label = labels[name]?.()
   return label ? { label, area: itemArea(n) } : null
@@ -140,6 +144,8 @@ function rule(message: string): string | null {
   if (message === 'must look like #1d4ed8') return tr('Bitte eine Farbe wie #1d4ed8 angeben', 'Please enter a color like #1d4ed8')
   if (message === 'must be a whole number between 0 and 365') return tr('Ganze Zahl zwischen 0 und 365', 'Whole number between 0 and 365')
   if (message === 'must be one of: 19, 7, 0') return tr('Nur 19 %, 7 % oder 0 % möglich', 'Only 19 %, 7 % or 0 % allowed')
+  if (message === 'must be 19 or 7 for standard items') return tr('Nur 19 % oder 7 % möglich; für 0 % „steuerfrei“ oder „Reverse Charge“ wählen', 'Only 19 % or 7 % allowed; for 0 % choose “exempt” or “reverse charge”')
+  if (message === 'must be 0 for exempt and reverse-charge items') return tr('Steuerfreie und Reverse-Charge-Positionen haben 0 %', 'Exempt and reverse charge items have 0 %')
   if (/^must be one of: /.test(message)) return tr('Nicht erlaubter Wert', 'Value not allowed')
   if (message === 'must be a number greater than 0 and at most 1e9') return tr('Betrag größer als 0 angeben (max. 1 Milliarde)', 'Enter an amount greater than 0 (at most 1 billion)')
   if (message === 'must be a number from 0 to 1e9') return tr('Betrag von 0 bis 1 Milliarde angeben', 'Enter an amount from 0 to 1 billion')

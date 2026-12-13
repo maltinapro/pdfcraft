@@ -1216,11 +1216,26 @@ async fn renders_einvoice_conformance_corpus() {
         {"description": "Beratung", "quantity": 2.5, "unit": "h", "price": 80, "taxRate": 19},
         {"description": "Innergemeinschaftliche Lieferung", "quantity": 12, "unit": "kg", "price": 3.333, "taxRate": 0},
     ]);
+    let reverse_charge_items = json!([
+        {"description": "Bauleistung Dachsanierung", "quantity": 40, "unit": "h", "price": 65, "taxCategory": "reverse-charge"},
+        {"description": "Material", "quantity": 1, "unit": "flat", "price": 830.5, "taxCategory": "reverse-charge", "taxRate": 0},
+    ]);
+    let all_treatments_items = json!([
+        {"description": "Beratung", "quantity": 2, "unit": "h", "price": 95, "taxCategory": "standard", "taxRate": 19},
+        {"description": "Heilbehandlung", "quantity": 1, "unit": "flat", "price": 120, "taxCategory": "exempt"},
+        {"description": "Bauleistung", "quantity": 10, "unit": "h", "price": 60, "taxCategory": "reverse-charge"},
+    ]);
     let settings = |profile: &str, locale: &str| {
         json!({
             "sender": sender, "bank": bank, "locale": locale, "einvoiceProfile": profile, "paymentDays": 30,
             "exemptionReason": "Steuerfrei nach § 4 Nr. 1b UStG",
         })
+    };
+    let small_business_settings = |profile: &str| {
+        let mut value = settings(profile, "de-de");
+        // without a VAT id (or another seller identifier) Mustang reports BR-CO-26
+        value["vatScheme"] = json!("small-business");
+        value
     };
     let invoice = |items: &serde_json::Value| {
         json!({
@@ -1305,6 +1320,48 @@ async fn renders_einvoice_conformance_corpus() {
             settings("xrechnung", "de-de"),
             true,
             credit_note(&exempt_items),
+        ),
+        (
+            "en16931-reverse-charge",
+            "factur-x.xml",
+            settings("en16931", "de-de"),
+            false,
+            invoice(&reverse_charge_items),
+        ),
+        (
+            "xrechnung-reverse-charge",
+            "xrechnung.xml",
+            settings("xrechnung", "de-de"),
+            false,
+            invoice(&reverse_charge_items),
+        ),
+        (
+            "en16931-all-treatments",
+            "factur-x.xml",
+            settings("en16931", "en-de"),
+            false,
+            invoice(&all_treatments_items),
+        ),
+        (
+            "en16931-small-business",
+            "factur-x.xml",
+            small_business_settings("en16931"),
+            false,
+            invoice(&mixed_items),
+        ),
+        (
+            "xrechnung-small-business",
+            "xrechnung.xml",
+            small_business_settings("xrechnung"),
+            false,
+            invoice(&exempt_items),
+        ),
+        (
+            "credit-note-reverse-charge",
+            "xrechnung.xml",
+            settings("xrechnung", "de-de"),
+            true,
+            credit_note(&reverse_charge_items),
         ),
     ];
     for (name, attached, settings, is_credit_note, document) in corpus {

@@ -46,8 +46,14 @@ export function validateInvoice(settings: Settings, invoice: Invoice): Issue[] {
   if (blank(settings.bank.iban)) err('settings.bank.iban', tr('IBAN fehlt (E-Rechnung)', 'IBAN missing (e-invoice)'))
   else if (!ibanValid(settings.bank.iban)) err('settings.bank.iban', tr('IBAN ist ungültig', 'IBAN is invalid'))
 
-  if (invoice.items.some((i) => i.taxRate === 0) && blank(settings.exemptionReason)) {
-    err('settings.exemptionReason', tr('Grund fehlt (nötig bei Positionen mit 0 %)', 'Reason missing (needed for items with 0 %)'))
+  if (settings.vatScheme !== 'small-business') {
+    if (invoice.items.some((i) => i.taxCategory === 'exempt') && blank(settings.exemptionReason)) {
+      err('settings.exemptionReason', tr('Grund fehlt (nötig bei steuerfreien Positionen, BR-E-10)', 'Reason missing (needed for exempt items, BR-E-10)'))
+    }
+    if (invoice.items.some((i) => i.taxCategory === 'reverse-charge')) {
+      if (blank(s.vatId)) err('settings.sender.vatId', tr('Bei Reverse Charge nötig (BR-AE-02)', 'Required for reverse charge (BR-AE-02)'))
+      if (blank(r.vatId)) err('recipient.vatId', tr('USt-IdNr. des Kunden fehlt (Reverse Charge, BR-AE-02)', 'Customer VAT ID missing (reverse charge, BR-AE-02)'))
+    }
   }
 
   if (settings.einvoiceProfile === 'xrechnung') {
@@ -104,6 +110,14 @@ export function requiredIssues(
     doc.items.forEach((item, i) => {
       if (blank(item.description)) missing(`items[${i}].description`)
     })
+  }
+  if (spec.items === 'priced') {
+    const note = tr('Pflichtangabe auf der Rechnung', 'Mandatory on the invoice')
+    if (settings.vatScheme === 'small-business') {
+      if (blank(settings.smallBusinessReason)) missing('settings.smallBusinessReason', note)
+    } else if (doc.items.some((i) => i.taxCategory === 'reverse-charge') && blank(settings.reverseChargeReason)) {
+      missing('settings.reverseChargeReason', note)
+    }
   }
   if (blank(settings.sender.name)) missing('settings.sender.name')
   if (blank(settings.sender.address)) missing('settings.sender.address')

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { documentWithStamp, groupBySettings, makeEntry, validEntries } from './archive'
-import { DEFAULT_SETTINGS, defaultDoc, defaultInvoice } from '@maltinapro/pdfcraft-editor'
+import { DEFAULT_SETTINGS, defaultDoc, defaultInvoice, newItem } from '@maltinapro/pdfcraft-editor'
 
 describe('archive designs', () => {
   it('stores the selected design in the issue-time snapshot', () => {
@@ -52,5 +52,18 @@ describe('archive stamps', () => {
 
     expect(loaded.stamp?.base64).toBeUndefined()
     expect(loaded.stamp?.voucherId).toBe('A0')
+  })
+
+  it('keeps the VAT scheme of the issue time and totals small-business documents without VAT', () => {
+    const invoice = { ...defaultInvoice(), items: [newItem({ description: 'A', quantity: 2, price: 50, taxRate: 19 })] }
+    const small = makeEntry('invoice', invoice, { ...DEFAULT_SETTINGS, vatScheme: 'small-business' })
+    expect(small.total).toBe(100)
+    expect(small.settings?.vatScheme).toBe('small-business')
+    expect(makeEntry('invoice', invoice, DEFAULT_SETTINGS).total).toBe(119)
+
+    const { vatScheme: _vatScheme, ...legacySettings } = makeEntry('invoice', invoice, DEFAULT_SETTINGS).settings!
+    void _vatScheme
+    const legacy = { ...small, settings: legacySettings as unknown as NonNullable<typeof small.settings> }
+    expect(groupBySettings([legacy], { ...DEFAULT_SETTINGS, vatScheme: 'small-business' })[0].settings.vatScheme).toBe('regular')
   })
 })

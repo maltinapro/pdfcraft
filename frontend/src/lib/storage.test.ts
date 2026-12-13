@@ -34,6 +34,27 @@ describe('parseConfig', () => {
     expect(unknown.settings.footerMode).toBe('free')
   })
 
+  it('restores the VAT scheme and item treatments and migrates old 0 % items to exempt', () => {
+    const invoice = defaultInvoice()
+    const config = parseConfig({
+      schemaVersion: 1,
+      settings: { ...DEFAULT_SETTINGS, vatScheme: 'small-business', smallBusinessReason: 'Kein Ausweis (§ 19 UStG)' },
+      invoice: {
+        ...invoice,
+        items: [
+          { ...invoice.items[0], taxRate: 0, taxCategory: 'reverse-charge' },
+          { description: 'Alt', quantity: 1, unit: 'pcs', price: 5, taxRate: 0 },
+        ],
+      },
+    })
+    expect(config.settings.vatScheme).toBe('small-business')
+    expect(config.settings.smallBusinessReason).toBe('Kein Ausweis (§ 19 UStG)')
+    expect(config.invoice.items.map((i) => i.taxCategory)).toEqual(['reverse-charge', 'exempt'])
+
+    const legacy = parseConfig({ schemaVersion: 1, settings: { ...DEFAULT_SETTINGS, vatScheme: 'other' }, invoice })
+    expect(legacy.settings.vatScheme).toBe('regular')
+  })
+
   it('preserves a selected design', () => {
     const config = parseConfig({
       schemaVersion: 1,
