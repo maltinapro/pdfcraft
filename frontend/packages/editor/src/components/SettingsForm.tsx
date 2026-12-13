@@ -235,6 +235,26 @@ export function SettingsForm({ settings, onChange, forInvoice = true, pricedItem
                   'For “reverse charge” items, e.g. construction services to construction businesses. The customer owes the VAT; their VAT ID belongs on the invoice. Whether § 13b applies depends on the service and the customer, not only on the customer being a business.',
                 )}
               />
+              <TextField
+                field="settings.intraCommunityReason"
+                label={tr('Hinweis innergemeinschaftliche Lieferung (Kategorie K)', 'Intra-community supply note (category K)')}
+                value={settings.intraCommunityReason}
+                onChange={(v) => set('intraCommunityReason', v)}
+                hint={tr(
+                  'Für Positionen „innergemeinschaftliche Lieferung“ (§ 4 Nr. 1b, § 6a UStG). Nötig sind Ihre USt-IdNr., die gültige USt-IdNr. des Kunden und ein Kunde in einem anderen EU-Land (Land beim Kunden wählen). Die Voraussetzungen, auch der Nachweis der Lieferung, prüfen Sie mit Ihrer Steuerberatung.',
+                  'For “intra-community supply” items (§ 4 No. 1b, § 6a UStG). Your VAT ID, the customer’s valid VAT ID and a customer in another EU country (choose the country at the customer) are required. Check the conditions, including proof of delivery, with your tax adviser.',
+                )}
+              />
+              <TextField
+                field="settings.exportReason"
+                label={tr('Hinweis Ausfuhrlieferung (Kategorie G)', 'Export supply note (category G)')}
+                value={settings.exportReason}
+                onChange={(v) => set('exportReason', v)}
+                hint={tr(
+                  'Für Positionen „Ausfuhrlieferung“ in ein Drittland (§ 4 Nr. 1a, § 6 UStG), z. B. Schweiz, Vereinigtes Königreich oder USA. Den Ausfuhrnachweis bewahren Sie selbst auf; die Voraussetzungen prüfen Sie mit Ihrer Steuerberatung.',
+                  'For “export supply” items to a third country (§ 4 No. 1a, § 6 UStG), e.g. Switzerland, the United Kingdom or the USA. You keep the proof of export yourself; check the conditions with your tax adviser.',
+                )}
+              />
             </>
           )}
         </section>

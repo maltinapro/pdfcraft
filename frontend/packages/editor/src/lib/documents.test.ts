@@ -26,10 +26,10 @@ const sharedSettings = [
   'settings.footer',
 ]
 const invoiceSettings = ['settings.bank.name', 'settings.bank.iban', 'settings.bank.bic', 'settings.intro', 'settings.closing', 'settings.zugferd', 'settings.einvoiceProfile', 'settings.paymentDays']
-const recipient = ['recipient.name', 'recipient.address', 'recipient.city', 'postage']
+const recipient = ['recipient.name', 'recipient.address', 'recipient.city', 'recipient.country', 'postage']
 const einvoiceRecipient = ['recipient.email', 'recipient.vatId', 'recipient.buyerReference']
 const pricedItems = ['items', 'items[*].description', 'items[*].quantity', 'items[*].unit', 'items[*].price', 'items[*].taxRate', 'items[*].taxCategory']
-const taxSettings = ['settings.vatScheme', 'settings.exemptionReason', 'settings.exemptionReasonCode', 'settings.reverseChargeReason', 'settings.smallBusinessReason', 'settings.smallBusinessReasonCode']
+const taxSettings = ['settings.vatScheme', 'settings.exemptionReason', 'settings.exemptionReasonCode', 'settings.reverseChargeReason', 'settings.intraCommunityReason', 'settings.exportReason', 'settings.smallBusinessReason', 'settings.smallBusinessReasonCode']
 const quantityItems = ['items', 'items[*].description', 'items[*].quantity', 'items[*].unit']
 
 const fieldsByKind: Record<DocKind, string[]> = {

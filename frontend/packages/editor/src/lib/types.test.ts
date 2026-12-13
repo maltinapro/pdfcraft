@@ -27,6 +27,12 @@ describe('VAT treatment of items', () => {
     expect(newItem({ taxRate: 7, taxCategory: 'exempt' })).toMatchObject({ taxRate: 0, taxCategory: 'exempt' })
   })
 
+  it('keeps intra-community and export items at 0 %', () => {
+    expect(newItem({ taxRate: 19, taxCategory: 'intra-community' })).toMatchObject({ taxRate: 0, taxCategory: 'intra-community' })
+    expect(newItem({ taxRate: 7, taxCategory: 'export' })).toMatchObject({ taxRate: 0, taxCategory: 'export' })
+    expect(effectiveTaxRate(newItem({ taxCategory: 'export' }), 'regular')).toBe(0)
+  })
+
   it('charges no VAT under the small-business scheme', () => {
     const item = newItem({ taxRate: 19 })
     expect(effectiveTaxRate(item, 'regular')).toBe(19)

@@ -45,6 +45,8 @@ function settingsField(path: string): Field | null {
     'settings.exemptionReasonCode': () => ({ label: tr('Code der Steuerbefreiung', 'Exemption code'), area: items() }),
     'settings.vatScheme': () => ({ label: tr('Besteuerung', 'VAT scheme'), area: items() }),
     'settings.reverseChargeReason': () => ({ label: tr('Hinweis Reverse Charge (§ 13b UStG)', 'Reverse charge note (§ 13b UStG)'), area: items() }),
+    'settings.intraCommunityReason': () => ({ label: tr('Hinweis innergemeinschaftliche Lieferung', 'Intra-community supply note'), area: items() }),
+    'settings.exportReason': () => ({ label: tr('Hinweis Ausfuhrlieferung', 'Export supply note'), area: items() }),
     'settings.smallBusinessReason': () => ({ label: tr('Hinweis Kleinunternehmer', 'Small business note'), area: items() }),
     'settings.smallBusinessReasonCode': () => ({ label: tr('Code der Kleinunternehmer-Befreiung', 'Small business exemption code'), area: items() }),
     'settings.accentColor': () => ({ label: tr('Akzentfarbe', 'Accent color'), area: design() }),
@@ -84,6 +86,7 @@ function documentField(rest: string, kind: string): Field | null {
     'recipient.name': () => ({ label: tr('Name', 'Name'), area: recipient() }),
     'recipient.address': () => ({ label: tr('Straße / Hausnummer', 'Street / house number'), area: recipient() }),
     'recipient.city': () => ({ label: tr('PLZ / Ort', 'Postcode / city'), area: recipient() }),
+    'recipient.country': () => ({ label: tr('Land', 'Country'), area: recipient() }),
     'recipient.email': () => ({ label: tr('E-Mail', 'E-mail'), area: recipient() }),
     'recipient.vatId': () => ({ label: tr('USt-IdNr.', 'VAT ID'), area: recipient() }),
     'recipient.buyerReference': () => ({ label: tr('Leitweg-ID / Käuferreferenz', 'Leitweg ID / buyer reference'), area: recipient() }),
@@ -146,8 +149,9 @@ function rule(message: string): string | null {
   if (message === 'must look like #1d4ed8') return tr('Bitte eine Farbe wie #1d4ed8 angeben', 'Please enter a color like #1d4ed8')
   if (message === 'must be a whole number between 0 and 365') return tr('Ganze Zahl zwischen 0 und 365', 'Whole number between 0 and 365')
   if (message === 'must be one of: 19, 7, 0') return tr('Nur 19 %, 7 % oder 0 % möglich', 'Only 19 %, 7 % or 0 % allowed')
-  if (message === 'must be 19 or 7 for standard items') return tr('Nur 19 % oder 7 % möglich; für 0 % „steuerfrei“ oder „Reverse Charge“ wählen', 'Only 19 % or 7 % allowed; for 0 % choose “exempt” or “reverse charge”')
-  if (message === 'must be 0 for exempt and reverse-charge items') return tr('Steuerfreie und Reverse-Charge-Positionen haben 0 %', 'Exempt and reverse charge items have 0 %')
+  if (message === 'must be 19 or 7 for standard items') return tr('Nur 19 % oder 7 % möglich; für 0 % eine Steuerbehandlung wie „steuerfrei“ wählen', 'Only 19 % or 7 % allowed; for 0 % choose a treatment such as “exempt”')
+  if (message === 'must be 0 for exempt, reverse-charge, intra-community and export items') return tr('Steuerfreie, Reverse-Charge-, innergemeinschaftliche und Ausfuhrpositionen haben 0 %', 'Exempt, reverse charge, intra-community and export items have 0 %')
+  if (message === 'must be an ISO 3166-1 alpha-2 country code such as DE or FR') return tr('Bitte einen zweistelligen Ländercode wie DE oder FR angeben', 'Please enter a two-letter country code such as DE or FR')
   if (/^must be one of: /.test(message)) return tr('Nicht erlaubter Wert', 'Value not allowed')
   if (message === 'must be a number greater than 0 and at most 1e9') return tr('Betrag größer als 0 angeben (max. 1 Milliarde)', 'Enter an amount greater than 0 (at most 1 billion)')
   if (message === 'must be a number from 0 to 1e9') return tr('Betrag von 0 bis 1 Milliarde angeben', 'Enter an amount from 0 to 1 billion')

@@ -52,6 +52,10 @@ fn invoice_data(
 ) -> (serde_json::Value, Assets) {
     crate::postage::attach(invoice.postage.as_ref(), &mut assets);
     let prepared = einvoice::prepare(raw, &settings, invoice, &mut checked, None);
+    checked["recipient"]["countryName"] = json!(crate::invoice::country_label(
+        &crate::invoice::country_code(&invoice.recipient.country),
+        settings["locale"] == "en-de"
+    ));
     let mut data = json!({ "settings": settings, "invoice": checked });
     if let (Some(data), Some(extra)) = (data.as_object_mut(), prepared.extra.as_object()) {
         data.extend(extra.clone());

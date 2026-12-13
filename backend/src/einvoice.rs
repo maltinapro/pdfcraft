@@ -7,7 +7,8 @@
 //! to cents, half away from zero), never with floats.
 
 use crate::invoice::{
-    check_item_tax, default_vat_notes, escape, valid_date, Errors, Invoice, Item, Settings,
+    check_item_tax, country_code, default_vat_notes, escape, valid_date, Errors, Invoice, Item,
+    Settings, EU_COUNTRIES,
 };
 use serde_json::{json, Value};
 
@@ -145,6 +146,10 @@ enum Category {
     Exempt,
     /// `AE`: reverse charge, the customer owes the VAT (§ 13b UStG).
     ReverseCharge,
+    /// `K`: tax-exempt intra-community supply (§ 4 Nr. 1b with § 6a UStG).
+    IntraCommunity,
+    /// `G`: tax-exempt export supply (§ 4 Nr. 1a with § 6 UStG).
+    Export,
 }
 
 impl Category {
@@ -153,6 +158,8 @@ impl Category {
             Category::Standard => "S",
             Category::Exempt => "E",
             Category::ReverseCharge => "AE",
+            Category::IntraCommunity => "K",
+            Category::Export => "G",
         }
     }
 }
@@ -170,6 +177,8 @@ fn treatment(small_business: bool, item: &Item) -> (Category, i64) {
     match check_item_tax(item, "", &mut Errors::default()) {
         ("exempt", _) => (Category::Exempt, 0),
         ("reverse-charge", _) => (Category::ReverseCharge, 0),
+        ("intra-community", _) => (Category::IntraCommunity, 0),
+        ("export", _) => (Category::Export, 0),
         (_, rate) => (Category::Standard, rate),
     }
 }
@@ -271,6 +280,12 @@ fn totals_data(english: bool, groups: &[TaxGroup], net: i128, small_business: bo
             "AE = Steuerschuldnerschaft des Leistungsempfängers",
             "AE = reverse charge",
         ),
+        (
+            Category::IntraCommunity,
+            "K = innergemeinschaftliche Lieferung",
+            "K = intra-community supply",
+        ),
+        (Category::Export, "G = Ausfuhrlieferung", "G = export"),
     ]
     .into_iter()
     .filter(|(cat, _, _)| has(*cat))
@@ -286,6 +301,8 @@ fn totals_data(english: bool, groups: &[TaxGroup], net: i128, small_business: bo
         })).collect::<Vec<_>>(),
         "exempt": has(Category::Exempt) && !small_business,
         "reverseCharge": has(Category::ReverseCharge),
+        "intraCommunity": has(Category::IntraCommunity),
+        "export": has(Category::Export),
         "smallBusiness": small_business,
         "mixed": mixed(groups),
         "legend": format!(
@@ -334,7 +351,7 @@ fn date_element(out: &mut String, name: &str, date: (i32, u32, u32)) {
     close(out, name);
 }
 
-fn address(out: &mut String, street: &str, city: &str) {
+fn address(out: &mut String, street: &str, city: &str, country: &str) {
     let (code, place) = split_city(city);
     open(out, "ram:PostalTradeAddress");
     if let Some(code) = code {
@@ -342,7 +359,7 @@ fn address(out: &mut String, street: &str, city: &str) {
     }
     element(out, "ram:LineOne", street);
     element(out, "ram:CityName", place);
-    element(out, "ram:CountryID", "DE");
+    element(out, "ram:CountryID", country);
     close(out, "ram:PostalTradeAddress");
 }
 
@@ -478,6 +495,12 @@ pub fn prepare(
         .as_deref()
         .unwrap_or(notes.reverse_charge)
         .trim();
+    let intra_community_reason = raw
+        .intra_community_reason
+        .as_deref()
+        .unwrap_or(notes.intra_community)
+        .trim();
+    let export_reason = raw.export_reason.as_deref().unwrap_or(notes.export).trim();
 
     let lines = lines_of(&inv.items, small_business, false);
     let groups = tax_groups(&lines);
@@ -486,6 +509,8 @@ pub fn prepare(
     let gross = net + tax;
     let has_exempt = groups.iter().any(|g| g.cat == Category::Exempt);
     let has_reverse_charge = groups.iter().any(|g| g.cat == Category::ReverseCharge);
+    let has_intra_community = groups.iter().any(|g| g.cat == Category::IntraCommunity);
+    let has_export = groups.iter().any(|g| g.cat == Category::Export);
     // the tax category letter is only shown when the categories are mixed
     let mixed = mixed(&groups);
 
@@ -543,6 +568,7 @@ pub fn prepare(
     let contact = sender.contact_name.trim();
     let recipient = &inv.recipient;
     let buyer_vat = compact(&recipient.vat_id).to_uppercase();
+    let buyer_country = country_code(&recipient.country);
     let buyer_email = recipient.email.trim();
     let buyer_ref = recipient.buyer_reference.trim();
     let seller_address = electronic_address(&sender_vat, sender_email);
@@ -550,7 +576,7 @@ pub fn prepare(
 
     let mut problems: Vec<String> = Vec::new();
     if sender_vat.is_empty() && sender_tax_nr.is_empty() {
-        problems.push("seller VAT id or tax number is missing (BR-S-02, BR-E-02)".into());
+        problems.push("seller VAT id or tax number is missing (BR-S-02, BR-E-02, BR-G-02)".into());
     }
     if has_exempt && exempt_reason.is_empty() {
         problems.push("exemption reason is missing (BR-E-10)".into());
@@ -565,6 +591,26 @@ pub fn prepare(
         if reverse_charge_reason.is_empty() {
             problems.push("reverse charge exemption reason is missing (BR-AE-10)".into());
         }
+    }
+    if has_intra_community {
+        if sender_vat.is_empty() {
+            problems.push("seller VAT id is missing (BR-IC-02)".into());
+        }
+        if buyer_vat.is_empty() {
+            problems.push("buyer VAT id is missing (BR-IC-02)".into());
+        }
+        if buyer_country == "DE" || !EU_COUNTRIES.contains(&buyer_country.as_str()) {
+            problems.push(
+                "the delivery country must be an EU member state other than Germany (BR-IC-12)"
+                    .into(),
+            );
+        }
+        if intra_community_reason.is_empty() {
+            problems.push("intra-community supply exemption reason is missing (BR-IC-10)".into());
+        }
+    }
+    if has_export && export_reason.is_empty() {
+        problems.push("export exemption reason is missing (BR-G-10)".into());
     }
     if lines.iter().any(|l| l.price < 0) {
         problems.push("unit prices must not be negative (BR-27)".into());
@@ -712,7 +758,7 @@ pub fn prepare(
         }
         close(&mut x, "ram:DefinedTradeContact");
     }
-    address(&mut x, sender.address.trim(), sender.city.trim());
+    address(&mut x, sender.address.trim(), sender.city.trim(), "DE");
     electronic_address_element(&mut x, &seller_address);
     for (scheme, id) in [("VA", sender_vat.as_str()), ("FC", sender_tax_nr)] {
         if !id.is_empty() {
@@ -724,7 +770,12 @@ pub fn prepare(
     close(&mut x, "ram:SellerTradeParty");
     open(&mut x, "ram:BuyerTradeParty");
     element(&mut x, "ram:Name", recipient.name.trim());
-    address(&mut x, recipient.address.trim(), recipient.city.trim());
+    address(
+        &mut x,
+        recipient.address.trim(),
+        recipient.city.trim(),
+        &buyer_country,
+    );
     electronic_address_element(&mut x, &buyer_address);
     if !buyer_vat.is_empty() {
         open(&mut x, "ram:SpecifiedTaxRegistration");
@@ -735,6 +786,18 @@ pub fn prepare(
     close(&mut x, "ram:ApplicableHeaderTradeAgreement");
 
     open(&mut x, "ram:ApplicableHeaderTradeDelivery");
+    if has_intra_community {
+        // BT-77 to BT-80, the deliver-to address (BR-IC-12): the goods go to the recipient's address,
+        // XRechnung also needs the city and post code (BR-DE-10/11)
+        open(&mut x, "ram:ShipToTradeParty");
+        address(
+            &mut x,
+            recipient.address.trim(),
+            recipient.city.trim(),
+            &buyer_country,
+        );
+        close(&mut x, "ram:ShipToTradeParty");
+    }
     open(&mut x, "ram:ActualDeliverySupplyChainEvent");
     date_element(&mut x, "ram:OccurrenceDateTime", effective_service_date);
     close(&mut x, "ram:ActualDeliverySupplyChainEvent");
@@ -770,6 +833,10 @@ pub fn prepare(
             Category::ReverseCharge => {
                 element(&mut x, "ram:ExemptionReason", reverse_charge_reason)
             }
+            Category::IntraCommunity => {
+                element(&mut x, "ram:ExemptionReason", intra_community_reason)
+            }
+            Category::Export => element(&mut x, "ram:ExemptionReason", export_reason),
         }
         element(&mut x, "ram:BasisAmount", &xml_amount(g.basis));
         element(&mut x, "ram:CategoryCode", g.cat.code());
@@ -777,6 +844,10 @@ pub fn prepare(
             (Category::ReverseCharge, _) => {
                 element(&mut x, "ram:ExemptionReasonCode", "VATEX-EU-AE")
             }
+            (Category::IntraCommunity, _) => {
+                element(&mut x, "ram:ExemptionReasonCode", "VATEX-EU-IC")
+            }
+            (Category::Export, _) => element(&mut x, "ram:ExemptionReasonCode", "VATEX-EU-G"),
             (Category::Exempt, Some(code)) => element(&mut x, "ram:ExemptionReasonCode", code),
             _ => {}
         }

@@ -32,8 +32,11 @@ export type FooterMode = 'free' | 'structured'
 /** `regular` charges VAT per item; `small-business` (§ 19 UStG) charges none on the whole document. */
 export type VatScheme = 'regular' | 'small-business'
 
-/** VAT treatment of one item: `standard` (19 % / 7 %), `exempt` (§ 4 UStG) or `reverse-charge` (§ 13b UStG). */
-export type TaxCategory = 'standard' | 'exempt' | 'reverse-charge'
+/**
+ * VAT treatment of one item: `standard` (19 % / 7 %), `exempt` (§ 4 UStG), `reverse-charge` (§ 13b UStG),
+ * `intra-community` (category K, § 4 Nr. 1b UStG) or `export` (category G, § 4 Nr. 1a UStG).
+ */
+export type TaxCategory = 'standard' | 'exempt' | 'reverse-charge' | 'intra-community' | 'export'
 
 export interface Logo {
   fileName: string
@@ -63,6 +66,10 @@ export interface Settings {
   vatScheme: VatScheme
   /** Note printed for reverse-charge items (§ 13b UStG). */
   reverseChargeReason: string
+  /** Note printed for intra-community supplies (category K). */
+  intraCommunityReason: string
+  /** Note printed for export supplies (category G). */
+  exportReason: string
   /** Note printed under the small-business scheme (§ 19 UStG). */
   smallBusinessReason: string
   /** Optional VATEX code (BT-121) under the small-business scheme; empty = none. */
@@ -80,6 +87,8 @@ export interface Recipient {
   vatId: string
   email: string
   buyerReference: string
+  /** ISO 3166-1 alpha-2 country of the buyer; empty means Germany. */
+  country?: string
 }
 
 export interface InvoiceItem {
@@ -89,7 +98,7 @@ export interface InvoiceItem {
   unit: string
   price: number
   taxRate: number
-  /** `exempt` and `reverse-charge` always have `taxRate` 0, `standard` 19 or 7. */
+  /** Every category except `standard` has `taxRate` 0, `standard` 19 or 7. */
   taxCategory: TaxCategory
 }
 
@@ -185,7 +194,62 @@ export const VAT_SCHEMES = [
   { value: 'small-business', get label() { return tr('Kleinunternehmerregelung (§ 19 UStG)', 'Small business scheme (§ 19 UStG)') } },
 ] as const
 
-export const TAX_CATEGORIES = ['standard', 'exempt', 'reverse-charge'] as const
+export const TAX_CATEGORIES = ['standard', 'exempt', 'reverse-charge', 'intra-community', 'export'] as const
+
+/** EU member states (`EU_COUNTRIES` in `invoice.rs`); category K needs a buyer in one of them other than Germany. */
+export const EU_COUNTRIES = [
+  'AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', 'HU', 'IE', 'IT', 'LV',
+  'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE',
+] as const
+
+/**
+ * Buyer countries offered in the editor with their names (`COUNTRY_NAMES` in `invoice.rs`). The
+ * backend accepts every ISO 3166-1 alpha-2 code; Germany is the default and is not sent.
+ */
+export const COUNTRY_NAMES: readonly (readonly [code: string, de: string, en: string])[] = [
+  ['AT', 'Österreich', 'Austria'],
+  ['BE', 'Belgien', 'Belgium'],
+  ['BG', 'Bulgarien', 'Bulgaria'],
+  ['CH', 'Schweiz', 'Switzerland'],
+  ['CY', 'Zypern', 'Cyprus'],
+  ['CZ', 'Tschechien', 'Czechia'],
+  ['DK', 'Dänemark', 'Denmark'],
+  ['EE', 'Estland', 'Estonia'],
+  ['ES', 'Spanien', 'Spain'],
+  ['FI', 'Finnland', 'Finland'],
+  ['FR', 'Frankreich', 'France'],
+  ['GB', 'Vereinigtes Königreich', 'United Kingdom'],
+  ['GR', 'Griechenland', 'Greece'],
+  ['HR', 'Kroatien', 'Croatia'],
+  ['HU', 'Ungarn', 'Hungary'],
+  ['IE', 'Irland', 'Ireland'],
+  ['IT', 'Italien', 'Italy'],
+  ['LT', 'Litauen', 'Lithuania'],
+  ['LU', 'Luxemburg', 'Luxembourg'],
+  ['LV', 'Lettland', 'Latvia'],
+  ['MT', 'Malta', 'Malta'],
+  ['NL', 'Niederlande', 'Netherlands'],
+  ['NO', 'Norwegen', 'Norway'],
+  ['PL', 'Polen', 'Poland'],
+  ['PT', 'Portugal', 'Portugal'],
+  ['RO', 'Rumänien', 'Romania'],
+  ['SE', 'Schweden', 'Sweden'],
+  ['SI', 'Slowenien', 'Slovenia'],
+  ['SK', 'Slowakei', 'Slovakia'],
+  ['US', 'USA', 'United States'],
+]
+
+/** Country options for a select: Germany (empty value) first, then the listed countries by name. */
+export function countryOptions(current = ''): { value: string; label: string }[] {
+  const name = (entry: readonly [string, string, string]) => `${tr(entry[1], entry[2])} (${entry[0]})`
+  const options = COUNTRY_NAMES.map((entry) => ({ value: entry[0], label: name(entry) })).sort((a, b) => a.label.localeCompare(b.label))
+  const known = current === '' || current === 'DE' || COUNTRY_NAMES.some((entry) => entry[0] === current)
+  return [
+    { value: '', label: `${tr('Deutschland', 'Germany')} (DE)` },
+    ...(known ? [] : [{ value: current, label: current }]),
+    ...options,
+  ]
+}
 
 /**
  * VAT exemption reason codes (BT-121, VATEX list) for tax category E; the backend allows the same
@@ -273,7 +337,7 @@ export function vatexLabel(code: string): string {
   return `${code} – ${tr(de, en)}`
 }
 
-type VatNotes = Pick<Settings, 'exemptionReason' | 'reverseChargeReason' | 'smallBusinessReason'>
+type VatNotes = Pick<Settings, 'exemptionReason' | 'reverseChargeReason' | 'intraCommunityReason' | 'exportReason' | 'smallBusinessReason'>
 
 /**
  * Default VAT notes per document language; the backend uses the same texts (`VAT_NOTES_DE`/`_EN`
@@ -283,11 +347,15 @@ export const VAT_NOTES: Record<'de' | 'en', VatNotes> = {
   de: {
     exemptionReason: 'Steuerfrei nach § 4 UStG',
     reverseChargeReason: 'Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG)',
+    intraCommunityReason: 'Steuerfreie innergemeinschaftliche Lieferung (§ 4 Nr. 1b i. V. m. § 6a UStG)',
+    exportReason: 'Steuerfreie Ausfuhrlieferung (§ 4 Nr. 1a i. V. m. § 6 UStG)',
     smallBusinessReason: 'Für diese Leistung gilt die Steuerbefreiung für Kleinunternehmer (§ 19 UStG).',
   },
   en: {
     exemptionReason: 'VAT exempt under § 4 UStG',
     reverseChargeReason: 'Reverse charge: the recipient is liable for the VAT (§ 13b UStG)',
+    intraCommunityReason: 'Tax-exempt intra-community supply (§ 4 No. 1b in conjunction with § 6a UStG)',
+    exportReason: 'Tax-exempt export supply (§ 4 No. 1a in conjunction with § 6 UStG)',
     smallBusinessReason: 'This supply is exempt from VAT under the small business scheme (§ 19 UStG).',
   },
 }
@@ -358,6 +426,8 @@ export const DEFAULT_SETTINGS: Settings = {
   exemptionReasonCode: '',
   vatScheme: 'regular',
   reverseChargeReason: VAT_NOTES.de.reverseChargeReason,
+  intraCommunityReason: VAT_NOTES.de.intraCommunityReason,
+  exportReason: VAT_NOTES.de.exportReason,
   smallBusinessReason: VAT_NOTES.de.smallBusinessReason,
   smallBusinessReasonCode: '',
   bank: { name: 'Musterbank', iban: 'DE07100202005821158846', bic: 'EXAMPLEBICX' },
@@ -398,6 +468,7 @@ export function defaultInvoice(): Invoice {
       name: 'Kunde AG',
       address: 'Kundenweg 5',
       city: '54321 Kundenstadt',
+      country: '',
       vatId: '',
       email: 'buchhaltung@kunde.example',
       buyerReference: '',

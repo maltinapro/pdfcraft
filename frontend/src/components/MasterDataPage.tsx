@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { AppHeader } from './AppHeader'
-import { Field, money, TAX_RATES, TextField, tr, unitLabel, UNITS, useLang } from '@maltinapro/pdfcraft-editor'
+import { countryOptions, Field, money, SearchSelectField, TAX_RATES, TextField, tr, unitLabel, UNITS, useLang } from '@maltinapro/pdfcraft-editor'
 import { AppIcon, Banner, Button, EmptyState, Menu, MenuItem, SegmentedButton } from '@maltinapro/pdfcraft-design'
 import type { ArchiveEntry } from '../lib/archive'
 import {
@@ -41,7 +41,7 @@ interface ArticleDraft extends Omit<Article, 'price'> {
   price: string
 }
 
-const emptyContact = (): Contact => ({ id: newMasterId(), name: '', address: '', city: '', vatId: '', email: '', buyerReference: '' })
+const emptyContact = (): Contact => ({ id: newMasterId(), name: '', address: '', city: '', country: '', vatId: '', email: '', buyerReference: '' })
 const emptyArticle = (): ArticleDraft => ({ id: newMasterId(), description: '', unit: 'pcs', price: '', taxRate: 19 })
 
 /** Recipients and articles: list, search, create, edit, delete. Everything stays in this browser. */
@@ -159,6 +159,7 @@ export function MasterDataPage({ tab, notice, onDismissNotice, archive, unsaved,
               <TextField label={tr('Name', 'Name')} value={contact.name} onChange={(v) => setContact({ ...contact, name: v.slice(0, 200) })} />
               <TextField label={tr('Straße / Hausnummer', 'Street / house number')} value={contact.address} onChange={(v) => setContact({ ...contact, address: v.slice(0, 200) })} />
               <TextField label={tr('PLZ / Ort', 'Postcode / city')} value={contact.city} onChange={(v) => setContact({ ...contact, city: v.slice(0, 200) })} />
+              <SearchSelectField label={tr('Land', 'Country')} value={contact.country ?? ''} onChange={(v) => setContact({ ...contact, country: v })} options={countryOptions(contact.country ?? '')} />
               <TextField label={tr('E-Mail', 'E-mail')} type="email" value={contact.email} onChange={(v) => setContact({ ...contact, email: v.slice(0, 200) })} />
               <TextField label={tr('USt-IdNr.', 'VAT ID')} value={contact.vatId} onChange={(v) => setContact({ ...contact, vatId: v.slice(0, 200) })} />
               <TextField label={tr('Leitweg-ID / Käuferreferenz', 'Leitweg ID / buyer reference')} value={contact.buyerReference} onChange={(v) => setContact({ ...contact, buyerReference: v.slice(0, 200) })} />

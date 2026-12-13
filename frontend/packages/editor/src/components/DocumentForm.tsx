@@ -1,11 +1,11 @@
-import { TextAreaField, TextField } from './ui/Field'
+import { SearchSelectField, TextAreaField, TextField } from './ui/Field'
 import { ItemsEditor } from './ItemsEditor'
 import { RecipientPicker } from './MasterDataPickers'
 import { PostageSection } from './PostageSection'
 import { tr, useLang } from '../lib/i18n'
 import type { Doc, DocSpec } from '../lib/documents'
 import type { ZoneId } from '../lib/documents'
-import type { VatScheme } from '../lib/types'
+import { countryOptions, type VatScheme } from '../lib/types'
 
 interface Props {
   spec: DocSpec
@@ -59,6 +59,13 @@ export function DocumentForm({ spec, doc, onChange, zone, vatScheme }: Props) {
         <TextField field="recipient.name" label={tr('Name', 'Name')} value={doc.recipient.name} onChange={(v) => setRecipient('name', v)} />
         <TextField field="recipient.address" label={tr('Straße / Hausnummer', 'Street / house number')} value={doc.recipient.address} onChange={(v) => setRecipient('address', v)} />
         <TextField field="recipient.city" label={tr('PLZ / Ort', 'Postcode / city')} value={doc.recipient.city} onChange={(v) => setRecipient('city', v)} />
+        <SearchSelectField
+          field="recipient.country"
+          label={tr('Land', 'Country')}
+          value={doc.recipient.country ?? ''}
+          onChange={(v) => setRecipient('country', v)}
+          options={countryOptions(doc.recipient.country ?? '')}
+        />
         {spec.einvoice && (
           <>
             <TextField field="recipient.vatId" label={tr('USt-IdNr. (E-Rechnung)', 'VAT ID (e-invoice)')} value={doc.recipient.vatId ?? ''} onChange={(v) => setRecipient('vatId', v)} />

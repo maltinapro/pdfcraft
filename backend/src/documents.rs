@@ -9,8 +9,8 @@
 use crate::dunning::{self, DunningFee, DunningInterest, DunningInvoice};
 use crate::einvoice::{self, describe_items, german_date};
 use crate::invoice::{
-    check_item_tax, number, one_of, text, valid_date, Errors, Invoice, Item, Recipient, Settings,
-    MAX_ITEMS, MAX_LONG, MAX_SHORT, UNITS,
+    check_country, check_item_tax, country_label, number, one_of, text, valid_date, Errors,
+    Invoice, Item, Recipient, Settings, MAX_ITEMS, MAX_LONG, MAX_SHORT, UNITS,
 };
 use crate::postage::{self, Postage};
 use crate::report::{self, ReportMeta, ReportTable};
@@ -214,6 +214,7 @@ pub fn check_document(kind: Kind, doc: &Document, english: bool, e: &mut Errors)
             "address": text(e, "document.recipient.address", &r.address, MAX_SHORT, has_recipient),
             "city": text(e, "document.recipient.city", &r.city, MAX_SHORT, has_recipient),
             "vatId": text(e, "document.recipient.vatId", &r.vat_id, MAX_SHORT, false),
+            "country": check_country(&r.country, "document.recipient.country", e),
         },
         "reference": text(e, "document.reference", &doc.reference, MAX_SHORT, kind == Kind::CreditNote),
         "referenceDateText": optional_date(e, "document.referenceDate", &doc.reference_date),
@@ -300,6 +301,11 @@ pub fn build(
         );
     }
     if kind != Kind::Report {
+        let english = data["settings"]["locale"] == "en-de";
+        data["doc"]["recipient"]["countryName"] = json!(country_label(
+            data["doc"]["recipient"]["country"].as_str().unwrap_or("DE"),
+            english
+        ));
         postage::attach(doc.postage.as_ref(), &mut assets);
     }
     if kind == Kind::CreditNote {

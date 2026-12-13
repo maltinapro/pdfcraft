@@ -1,6 +1,6 @@
 import { tr } from './i18n'
 import type { DocSpec } from './documents'
-import { DEFAULT_SETTINGS, isGenericExemptionReason, type Invoice, type InvoiceItem, type Settings } from './types'
+import { DEFAULT_SETTINGS, EU_COUNTRIES, isGenericExemptionReason, type Invoice, type InvoiceItem, type Settings } from './types'
 
 export interface Issue {
   level: 'error' | 'warning'
@@ -77,6 +77,20 @@ export function validateInvoice(settings: Settings, invoice: Pick<Invoice, 'reci
       if (blank(s.vatId)) err('settings.sender.vatId', tr('Bei Reverse Charge nötig (BR-AE-02)', 'Required for reverse charge (BR-AE-02)'))
       if (blank(r.vatId)) err('recipient.vatId', tr('USt-IdNr. des Kunden fehlt (Reverse Charge, BR-AE-02)', 'Customer VAT ID missing (reverse charge, BR-AE-02)'))
     }
+    const country = (r.country ?? '').trim().toUpperCase() || 'DE'
+    if (invoice.items.some((i) => i.taxCategory === 'intra-community')) {
+      if (blank(s.vatId)) err('settings.sender.vatId', tr('Bei innergemeinschaftlicher Lieferung nötig (BR-IC-02)', 'Required for an intra-community supply (BR-IC-02)'))
+      if (blank(r.vatId)) err('recipient.vatId', tr('USt-IdNr. des Kunden fehlt (innergemeinschaftliche Lieferung, BR-IC-02)', 'Customer VAT ID missing (intra-community supply, BR-IC-02)'))
+      if (country === 'DE' || !(EU_COUNTRIES as readonly string[]).includes(country)) {
+        err('recipient.country', tr('Land des Kunden muss ein anderer EU-Staat sein (innergemeinschaftliche Lieferung, BR-IC-12)', 'Customer country must be another EU member state (intra-community supply, BR-IC-12)'))
+      }
+    }
+    if (invoice.items.some((i) => i.taxCategory === 'export')) {
+      if (blank(s.vatId) && blank(s.taxNr)) err('settings.sender.vatId', tr('USt-IdNr. oder Steuernummer nötig (Ausfuhrlieferung, BR-G-02)', 'VAT ID or tax number required (export supply, BR-G-02)'))
+      if (country === 'DE' || (EU_COUNTRIES as readonly string[]).includes(country)) {
+        warn('recipient.country', tr('Eine Ausfuhrlieferung geht in ein Drittland; für Kunden in der EU gilt die innergemeinschaftliche Lieferung', 'An export supply goes to a third country; for customers in the EU use the intra-community supply'))
+      }
+    }
   }
 
   if (settings.einvoiceProfile === 'xrechnung') {
@@ -138,8 +152,10 @@ export function requiredIssues(
     const note = tr('Pflichtangabe auf der Rechnung', 'Mandatory on the invoice')
     if (settings.vatScheme === 'small-business') {
       if (blank(settings.smallBusinessReason)) missing('settings.smallBusinessReason', note)
-    } else if (doc.items.some((i) => i.taxCategory === 'reverse-charge') && blank(settings.reverseChargeReason)) {
-      missing('settings.reverseChargeReason', note)
+    } else {
+      if (doc.items.some((i) => i.taxCategory === 'reverse-charge') && blank(settings.reverseChargeReason)) missing('settings.reverseChargeReason', note)
+      if (doc.items.some((i) => i.taxCategory === 'intra-community') && blank(settings.intraCommunityReason)) missing('settings.intraCommunityReason', note)
+      if (doc.items.some((i) => i.taxCategory === 'export') && blank(settings.exportReason)) missing('settings.exportReason', note)
     }
   }
   if (blank(settings.sender.name)) missing('settings.sender.name')

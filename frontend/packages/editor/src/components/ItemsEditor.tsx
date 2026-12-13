@@ -22,7 +22,7 @@ interface Props {
 const treatmentValue = (item: InvoiceItem) => (item.taxCategory === 'standard' ? String(item.taxRate) : item.taxCategory)
 
 function treatmentPatch(value: string): Pick<InvoiceItem, 'taxRate' | 'taxCategory'> {
-  if (value === 'exempt' || value === 'reverse-charge') return { taxRate: 0, taxCategory: value }
+  if (value === 'exempt' || value === 'reverse-charge' || value === 'intra-community' || value === 'export') return { taxRate: 0, taxCategory: value }
   return { taxRate: Number(value), taxCategory: 'standard' }
 }
 
@@ -194,6 +194,8 @@ export function ItemsEditor({ items, onChange, prices = true, negative = false, 
                     ))}
                     <option value="exempt">{tr('0 % steuerfrei (§ 4 UStG)', '0 % exempt (§ 4 UStG)')}</option>
                     <option value="reverse-charge">{tr('0 % Reverse Charge (§ 13b UStG)', '0 % reverse charge (§ 13b UStG)')}</option>
+                    <option value="intra-community">{tr('0 % innergemeinschaftliche Lieferung (§ 4 Nr. 1b UStG)', '0 % intra-community supply (§ 4 No. 1b UStG)')}</option>
+                    <option value="export">{tr('0 % Ausfuhrlieferung (§ 4 Nr. 1a UStG)', '0 % export supply (§ 4 No. 1a UStG)')}</option>
                   </select>
                 </Field>
               )}

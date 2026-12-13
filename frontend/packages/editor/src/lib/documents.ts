@@ -54,11 +54,12 @@ const invoiceSettingsFields = [
   'settings.zugferd',
   'settings.einvoiceProfile',
 ] as const
-const recipientFields = ['recipient.name', 'recipient.address', 'recipient.city', 'postage'] as const
+const recipientFields = ['recipient.name', 'recipient.address', 'recipient.city', 'recipient.country', 'postage'] as const
 const invoiceRecipientFields = [
   'recipient.name',
   'recipient.address',
   'recipient.city',
+  'recipient.country',
   'recipient.email',
   'recipient.vatId',
   'recipient.buyerReference',
@@ -66,7 +67,7 @@ const invoiceRecipientFields = [
 ] as const
 const itemFields = ['items', 'items[*].description', 'items[*].quantity', 'items[*].unit', 'items[*].price', 'items[*].taxRate', 'items[*].taxCategory'] as const
 /** VAT treatment settings, edited next to the items of every priced document. */
-const taxSettingsFields = ['settings.vatScheme', 'settings.exemptionReason', 'settings.exemptionReasonCode', 'settings.reverseChargeReason', 'settings.smallBusinessReason', 'settings.smallBusinessReasonCode'] as const
+const taxSettingsFields = ['settings.vatScheme', 'settings.exemptionReason', 'settings.exemptionReasonCode', 'settings.reverseChargeReason', 'settings.intraCommunityReason', 'settings.exportReason', 'settings.smallBusinessReason', 'settings.smallBusinessReasonCode'] as const
 
 const zone = (id: ZoneId, number: number, label: () => string, fields: readonly string[]): ZoneSpec => ({
   id,
@@ -272,6 +273,7 @@ export function defaultDoc(kind: DocDataKind): Doc {
       name: 'Kunde AG',
       address: 'Kundenweg 5',
       city: '54321 Kundenstadt',
+      country: '',
       vatId: '',
       email: '',
       buyerReference: '',

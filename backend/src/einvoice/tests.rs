@@ -83,16 +83,28 @@ fn item_tax_defaults_and_rejects_contradictions() {
         (("reverse-charge", 0), vec![])
     );
     assert_eq!(
+        check(json!({"taxCategory": "intra-community"})),
+        (("intra-community", 0), vec![])
+    );
+    assert_eq!(
+        check(json!({"taxCategory": "export", "taxRate": 0})),
+        (("export", 0), vec![])
+    );
+    assert_eq!(
+        check(json!({"taxCategory": "export", "taxRate": 7})).1,
+        vec!["items[0].taxRate: must be 0 for exempt, reverse-charge, intra-community and export items"]
+    );
+    assert_eq!(
         check(json!({"taxCategory": "standard", "taxRate": 0})).1,
         vec!["items[0].taxRate: must be 19 or 7 for standard items"]
     );
     assert_eq!(
         check(json!({"taxCategory": "exempt", "taxRate": 19})).1,
-        vec!["items[0].taxRate: must be 0 for exempt and reverse-charge items"]
+        vec!["items[0].taxRate: must be 0 for exempt, reverse-charge, intra-community and export items"]
     );
     assert_eq!(
         check(json!({"taxCategory": "zero"})).1,
-        vec!["items[0].taxCategory: must be one of: standard, exempt, reverse-charge"]
+        vec!["items[0].taxCategory: must be one of: standard, exempt, reverse-charge, intra-community, export"]
     );
 }
 
@@ -358,4 +370,172 @@ fn exemption_codes_are_checked_against_the_allow_list() {
         );
         assert!(errors[1].starts_with("settings.smallBusinessReasonCode: must be one of:"));
     }
+}
+
+fn vat_invoice_to(items: Value, buyer_vat: &str, country: &str) -> Invoice {
+    serde_json::from_value(json!({
+        "number": "R-1", "date": "2026-03-01",
+        "recipient": {"name": "Client SARL", "address": "Rue 5", "city": "75001 Paris",
+            "vatId": buyer_vat, "country": country},
+        "items": items,
+    }))
+    .unwrap()
+}
+
+#[test]
+fn intra_community_supply_is_category_k_with_delivery_country() {
+    let inv = vat_invoice_to(
+        json!([{"description": "Ware", "quantity": 2, "price": 100, "taxCategory": "intra-community"}]),
+        "FR12345678901",
+        "fr",
+    );
+    let (data, xml, problems) = prepare_vat(&vat_settings(json!({})), &inv, false);
+    assert!(problems.is_empty(), "{problems:?}");
+    let totals = &data["totals"];
+    assert_eq!(totals["net"], totals["gross"]);
+    assert_eq!(totals["intraCommunity"], true);
+    assert_eq!(totals["export"], false);
+    assert_eq!(totals["exempt"], false);
+    assert_eq!(data["items"][0]["tax"], "0\u{a0}%");
+    assert!(xml.contains("<ram:ExemptionReason>Steuerfreie innergemeinschaftliche Lieferung (§ 4 Nr. 1b i. V. m. § 6a UStG)</ram:ExemptionReason><ram:BasisAmount>200.00</ram:BasisAmount><ram:CategoryCode>K</ram:CategoryCode><ram:ExemptionReasonCode>VATEX-EU-IC</ram:ExemptionReasonCode><ram:RateApplicablePercent>0.00</ram:RateApplicablePercent>"));
+    // BT-80 comes before the delivery event, the buyer address carries the country (BT-55)
+    assert!(xml.contains("<ram:ApplicableHeaderTradeDelivery><ram:ShipToTradeParty><ram:PostalTradeAddress><ram:PostcodeCode>75001</ram:PostcodeCode><ram:LineOne>Rue 5</ram:LineOne><ram:CityName>Paris</ram:CityName><ram:CountryID>FR</ram:CountryID></ram:PostalTradeAddress></ram:ShipToTradeParty><ram:ActualDeliverySupplyChainEvent>"));
+    assert!(xml.contains("<ram:CityName>Paris</ram:CityName><ram:CountryID>FR</ram:CountryID>"));
+    // seller address (DE), buyer address and deliver-to address (FR)
+    assert_eq!(xml.matches("<ram:CountryID>DE</ram:CountryID>").count(), 1);
+    assert_eq!(xml.matches("<ram:CountryID>FR</ram:CountryID>").count(), 2);
+}
+
+#[test]
+fn intra_community_supply_needs_vat_ids_and_an_eu_delivery_country() {
+    let items = json!([{"description": "Ware", "quantity": 1, "price": 100, "taxCategory": "intra-community"}]);
+    // no buyer VAT id, delivery inside Germany
+    let (_, _, problems) = prepare_vat(
+        &vat_settings(json!({})),
+        &vat_invoice(items.clone(), ""),
+        false,
+    );
+    assert_eq!(
+        problems,
+        vec![
+            "buyer VAT id is missing (BR-IC-02)",
+            "the delivery country must be an EU member state other than Germany (BR-IC-12)"
+        ]
+    );
+    // a country outside the EU, no seller VAT id (only a tax number)
+    let mut raw = vat_settings(json!({}));
+    raw.sender.vat_id.clear();
+    let (_, _, problems) = prepare_vat(&raw, &vat_invoice_to(items, "CH123", "CH"), false);
+    assert_eq!(
+        problems,
+        vec![
+            "seller VAT id is missing (BR-IC-02)",
+            "the delivery country must be an EU member state other than Germany (BR-IC-12)"
+        ]
+    );
+}
+
+#[test]
+fn export_is_category_g_with_its_code() {
+    let inv = vat_invoice_to(
+        json!([{"description": "Ware", "quantity": 1, "price": 100, "taxCategory": "export"}]),
+        "",
+        "US",
+    );
+    let (data, xml, problems) = prepare_vat(&vat_settings(json!({"locale": "en-de"})), &inv, true);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(data["totals"]["export"], true);
+    assert!(xml.contains("<ram:ExemptionReason>Tax-exempt export supply (§ 4 No. 1a in conjunction with § 6 UStG)</ram:ExemptionReason><ram:BasisAmount>100.00</ram:BasisAmount><ram:CategoryCode>G</ram:CategoryCode><ram:ExemptionReasonCode>VATEX-EU-G</ram:ExemptionReasonCode>"));
+    assert!(!xml.contains("ShipToTradeParty"));
+    assert!(xml.contains("<ram:CityName>Paris</ram:CityName><ram:CountryID>US</ram:CountryID>"));
+
+    // BR-G-02: the seller needs a VAT id or a tax number
+    let mut raw = vat_settings(json!({}));
+    raw.sender.vat_id.clear();
+    raw.sender.tax_nr.clear();
+    let (_, _, problems) = prepare_vat(&raw, &inv, false);
+    assert_eq!(
+        problems,
+        vec!["seller VAT id or tax number is missing (BR-S-02, BR-E-02, BR-G-02)"]
+    );
+}
+
+#[test]
+fn k_and_g_get_letters_a_legend_and_credit_notes_stay_positive() {
+    let inv = vat_invoice_to(
+        json!([
+            {"description": "A", "quantity": 1, "price": 100, "taxRate": 19},
+            {"description": "B", "quantity": 1, "price": 100, "taxCategory": "intra-community"},
+            {"description": "C", "quantity": 3, "price": 10, "taxCategory": "export"},
+        ]),
+        "FR12345678901",
+        "FR",
+    );
+    let (data, xml, problems) = prepare_vat(&vat_settings(json!({})), &inv, true);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(
+        data["totals"]["legend"],
+        "Tax category: S = standard rate, K = intra-community supply, G = export"
+    );
+    let taxes: Vec<&str> = (0..3)
+        .map(|i| data["items"][i]["tax"].as_str().unwrap())
+        .collect();
+    assert_eq!(taxes, ["19\u{a0}% S", "0\u{a0}% K", "0\u{a0}% G"]);
+    assert_eq!(xml.matches("<ram:CalculatedAmount>").count(), 3);
+
+    let raw = vat_settings(json!({}));
+    let prepared = prepare(
+        &raw,
+        &json!({"locale": "de-de", "zugferd": true}),
+        &inv,
+        &mut json!({}),
+        Some(("R-0", "2026-02-01")),
+    );
+    let xml = String::from_utf8(prepared.xml.unwrap().bytes).unwrap();
+    assert!(xml.contains("<ram:TypeCode>381</ram:TypeCode>"));
+    assert!(xml.contains(
+        "<ram:BasisAmount>100.00</ram:BasisAmount><ram:CategoryCode>K</ram:CategoryCode><ram:ExemptionReasonCode>VATEX-EU-IC</ram:ExemptionReasonCode>"
+    ));
+    assert!(xml.contains(
+        "<ram:BasisAmount>30.00</ram:BasisAmount><ram:CategoryCode>G</ram:CategoryCode><ram:ExemptionReasonCode>VATEX-EU-G</ram:ExemptionReasonCode>"
+    ));
+}
+
+#[test]
+fn k_and_g_notes_are_required_and_the_country_is_checked() {
+    let items: Vec<Item> = serde_json::from_value(
+        json!([{"taxCategory": "intra-community"}, {"taxCategory": "export"}]),
+    )
+    .unwrap();
+    let mut e = Errors::default();
+    check_vat_notes(
+        &vat_settings(json!({"intraCommunityReason": " ", "exportReason": ""})),
+        &items,
+        &mut e,
+    );
+    assert_eq!(
+        e.0,
+        vec![
+            "settings.intraCommunityReason: is required",
+            "settings.exportReason: is required"
+        ]
+    );
+    let mut e = Errors::default();
+    assert_eq!(crate::invoice::check_country(" fr ", "c", &mut e), "FR");
+    assert_eq!(crate::invoice::check_country("", "c", &mut e), "DE");
+    assert!(e.0.is_empty());
+    crate::invoice::check_country("XX1", "recipient.country", &mut e);
+    assert_eq!(
+        e.0,
+        vec!["recipient.country: must be an ISO 3166-1 alpha-2 country code such as DE or FR"]
+    );
+    assert_eq!(
+        crate::invoice::country_label("FR", false).as_deref(),
+        Some("Frankreich")
+    );
+    assert_eq!(crate::invoice::country_label("DE", true), None);
+    assert_eq!(
+        crate::invoice::country_label("JP", true).as_deref(),
+        Some("JP")
+    );
 }
