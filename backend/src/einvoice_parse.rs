@@ -19,6 +19,7 @@ use utoipa::ToSchema;
 
 pub use check::{CheckResult, Lang};
 pub use extract::{Source, MAX_PDF_BYTES};
+pub(crate) use rules::COUNTRIES;
 pub use view::InvoiceView;
 
 /// The view of an e-invoice and the result of the limited plausibility check.

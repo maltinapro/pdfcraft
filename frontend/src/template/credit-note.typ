@@ -6,8 +6,8 @@
 #letterhead(
   (t("Storno zu Rechnung", "Cancels invoice"), "{{ doc.reference }}"),
   (t("Rechnungsdatum", "Invoice date"), {% if doc.referenceDateText %}"{{ doc.referenceDateText }}"{% else %}none{% endif %}),
-  {% if doc.totals.reverseCharge and settings.sender.vatId %}(t("USt-IdNr.", "VAT ID"), "{{ settings.sender.vatId }}"),{% endif %}
-  {% if doc.totals.reverseCharge and doc.recipient.vatId %}(t("USt-IdNr. Leistungsempfänger", "Customer VAT ID"), "{{ doc.recipient.vatId }}"),{% endif %}
+  {% if (doc.totals.reverseCharge or doc.totals.intraCommunity) and settings.sender.vatId %}(t("USt-IdNr.", "VAT ID"), "{{ settings.sender.vatId }}"),{% endif %}
+  {% if (doc.totals.reverseCharge or doc.totals.intraCommunity) and doc.recipient.vatId %}(t("USt-IdNr. Leistungsempfänger", "Customer VAT ID"), "{{ doc.recipient.vatId }}"),{% endif %}
 )
 #doc-heading(t("Stornorechnung", "Credit note"))
 

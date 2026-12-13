@@ -1254,6 +1254,31 @@ async fn renders_einvoice_conformance_corpus() {
             "number": "2026-001", "date": "2026-01-31", "recipient": recipient, "items": items,
         })
     };
+    // the recipient abroad: intra-community supplies go to another EU member state (K),
+    // exports to a third country (G)
+    let abroad = |vat_id: &str, country: &str| {
+        let mut value = recipient.clone();
+        value["vatId"] = json!(vat_id);
+        value["country"] = json!(country);
+        value
+    };
+    let intra_community_items = json!([
+        {"description": "Maschinenteile", "quantity": 12, "unit": "pcs", "price": 41.5, "taxCategory": "intra-community"},
+        {"description": "Fracht", "quantity": 1, "unit": "flat", "price": 89, "taxCategory": "intra-community"},
+    ]);
+    let export_items = json!([
+        {"description": "Maschinenteile", "quantity": 4, "unit": "pcs", "price": 120, "taxCategory": "export"},
+    ]);
+    let cross_border_mixed_items = json!([
+        {"description": "Beratung", "quantity": 2, "unit": "h", "price": 95, "taxRate": 19},
+        {"description": "Maschinenteil", "quantity": 3, "unit": "pcs", "price": 60, "taxCategory": "intra-community"},
+        {"description": "Maschinenteil", "quantity": 1, "unit": "pcs", "price": 250, "taxCategory": "export"},
+    ]);
+    let invoice_to = |items: &serde_json::Value, recipient: &serde_json::Value| {
+        json!({
+            "number": "2026-002", "date": "2026-01-31", "recipient": recipient, "items": items,
+        })
+    };
     let service_period_invoice = |items: &serde_json::Value| {
         let mut value = invoice(items);
         value["serviceDateFrom"] = json!("2026-01-01");
@@ -1402,6 +1427,63 @@ async fn renders_einvoice_conformance_corpus() {
             settings("xrechnung", "de-de"),
             true,
             credit_note(&reverse_charge_items),
+        ),
+        (
+            "en16931-intra-community",
+            "factur-x.xml",
+            settings("en16931", "de-de"),
+            false,
+            invoice_to(&intra_community_items, &abroad("FR12345678901", "FR")),
+        ),
+        (
+            "xrechnung-intra-community",
+            "xrechnung.xml",
+            settings("xrechnung", "de-de"),
+            false,
+            invoice_to(&intra_community_items, &abroad("ATU12345678", "AT")),
+        ),
+        (
+            "en16931-export",
+            "factur-x.xml",
+            settings("en16931", "en-de"),
+            false,
+            invoice_to(&export_items, &abroad("", "US")),
+        ),
+        (
+            "xrechnung-export",
+            "xrechnung.xml",
+            settings("xrechnung", "de-de"),
+            false,
+            invoice_to(&export_items, &abroad("", "CH")),
+        ),
+        (
+            "en16931-cross-border-mixed",
+            "factur-x.xml",
+            settings("en16931", "de-de"),
+            false,
+            invoice_to(&cross_border_mixed_items, &abroad("NL123456789B01", "NL")),
+        ),
+        (
+            "credit-note-intra-community",
+            "xrechnung.xml",
+            settings("xrechnung", "de-de"),
+            true,
+            {
+                let mut note = credit_note(&intra_community_items);
+                note["recipient"] = abroad("FR12345678901", "FR");
+                note
+            },
+        ),
+        (
+            "credit-note-export",
+            "factur-x.xml",
+            settings("en16931", "de-de"),
+            true,
+            {
+                let mut note = credit_note(&export_items);
+                note["recipient"] = abroad("", "US");
+                note
+            },
         ),
     ];
     for (name, attached, settings, is_credit_note, document) in corpus {

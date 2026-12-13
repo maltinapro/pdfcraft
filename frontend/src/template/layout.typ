@@ -221,7 +221,8 @@
   #v(1mm)
   {% endif %}  #"{{ d.recipient.name }}" \
   #"{{ d.recipient.address }}" \
-  #"{{ d.recipient.city }}"
+  #"{{ d.recipient.city }}"{% if d.recipient.countryName %} \
+  #"{{ d.recipient.countryName }}"{% endif %}
 ]
 // The information block starts at 125 mm.
 #let address-block(info: none) = block(height: address-height, width: 100%, if info == none {
@@ -416,7 +417,7 @@
 
 {% if d.totals %}// Totals: net, one line per VAT rate (with the tax category letter only when the document mixes
 // categories, then with a legend) and the total. Below them the VAT notes: exemption (§ 4 UStG),
-// reverse charge (§ 13b UStG) or small-business scheme (§ 19 UStG, no net/VAT lines).
+// reverse charge (§ 13b UStG), intra-community supply (K), export (G) or small-business scheme (§ 19 UStG, no net/VAT lines).
 #let tax-rows = (
 {% for tax in d.totals.taxes %}  ([#t("zzgl. Umsatzsteuer ", "plus VAT ")#"{{ tax.rate }}"{% if d.totals.mixed %} (#"{{ tax.cat }}"){% endif %}], "{{ tax.amount }}"),
 {% endfor %})
@@ -426,6 +427,10 @@
   small("{{ settings.exemptionReason }}")
   {% endif %}{% if d.totals.reverseCharge %}v({% if d.totals.exempt %}1mm{% else %}2mm{% endif %})
   small("{{ settings.reverseChargeReason }}")
+  {% endif %}{% if d.totals.intraCommunity %}v({% if d.totals.exempt or d.totals.reverseCharge %}1mm{% else %}2mm{% endif %})
+  small("{{ settings.intraCommunityReason }}")
+  {% endif %}{% if d.totals.export %}v({% if d.totals.exempt or d.totals.reverseCharge or d.totals.intraCommunity %}1mm{% else %}2mm{% endif %})
+  small("{{ settings.exportReason }}")
   {% endif %}{% if d.totals.smallBusiness %}v(2mm)
   small("{{ settings.smallBusinessReason }}")
   {% endif %}{% if d.totals.mixed %}v(1mm)

@@ -33,8 +33,21 @@ pub(crate) const FOOTER_MODES: &[&str] = &["free", "structured"];
 pub(crate) const TAX_RATES: &[i64] = &[19, 7, 0];
 /// `regular`: VAT per item; `small-business`: no VAT on the whole document (§ 19 UStG).
 pub(crate) const VAT_SCHEMES: &[&str] = &["regular", "small-business"];
-/// VAT treatment of an item: `standard` (19 / 7 %), `exempt` (§ 4 UStG), `reverse-charge` (§ 13b UStG).
-pub(crate) const TAX_CATEGORIES: &[&str] = &["standard", "exempt", "reverse-charge"];
+/// VAT treatment of an item: `standard` (19 / 7 %), `exempt` (§ 4 UStG), `reverse-charge` (§ 13b UStG),
+/// `intra-community` (§ 4 Nr. 1b with § 6a UStG, category K) or `export` (§ 4 Nr. 1a with § 6 UStG, category G).
+pub(crate) const TAX_CATEGORIES: &[&str] = &[
+    "standard",
+    "exempt",
+    "reverse-charge",
+    "intra-community",
+    "export",
+];
+/// The member states of the EU (ISO 3166-1 alpha-2, Greece as `GR`): an intra-community supply goes
+/// to one of them, other than Germany.
+pub(crate) const EU_COUNTRIES: &[&str] = &[
+    "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV",
+    "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE",
+];
 /// VAT exemption reason codes (BT-121, CEF code list VATEX) that fit tax category E for a seller in
 /// Germany: the exemption articles of Directive 2006/112/EC. The codes of the other categories
 /// (`VATEX-EU-AE`, `-G`, `-IC`, `-O`), the acquisition codes and the national French and Spanish codes
@@ -100,16 +113,22 @@ pub(crate) const VATEX_EXEMPT_CODES: &[&str] = &[
 pub(crate) struct VatNotes {
     pub exemption: &'static str,
     pub reverse_charge: &'static str,
+    pub intra_community: &'static str,
+    pub export: &'static str,
     pub small_business: &'static str,
 }
 pub(crate) const VAT_NOTES_DE: VatNotes = VatNotes {
     exemption: "Steuerfrei nach § 4 UStG",
     reverse_charge: "Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG)",
+    intra_community: "Steuerfreie innergemeinschaftliche Lieferung (§ 4 Nr. 1b i. V. m. § 6a UStG)",
+    export: "Steuerfreie Ausfuhrlieferung (§ 4 Nr. 1a i. V. m. § 6 UStG)",
     small_business: "Für diese Leistung gilt die Steuerbefreiung für Kleinunternehmer (§ 19 UStG).",
 };
 pub(crate) const VAT_NOTES_EN: VatNotes = VatNotes {
     exemption: "VAT exempt under § 4 UStG",
     reverse_charge: "Reverse charge: the recipient is liable for the VAT (§ 13b UStG)",
+    intra_community: "Tax-exempt intra-community supply (§ 4 No. 1b in conjunction with § 6a UStG)",
+    export: "Tax-exempt export supply (§ 4 No. 1a in conjunction with § 6 UStG)",
     small_business: "This supply is exempt from VAT under the small business scheme (§ 19 UStG).",
 };
 
@@ -247,6 +266,22 @@ pub struct Settings {
         max_length = 200
     )]
     pub reverse_charge_reason: Option<String>,
+    /// Note printed and sent in the e-invoice for `intra-community` items (tax category K);
+    /// required when such an item is present. The default depends on `locale`
+    /// (`Tax-exempt intra-community supply (§ 4 No. 1b in conjunction with § 6a UStG)` for `en-de`).
+    #[schema(
+        default = "Steuerfreie innergemeinschaftliche Lieferung (§ 4 Nr. 1b i. V. m. § 6a UStG)",
+        max_length = 200
+    )]
+    pub intra_community_reason: Option<String>,
+    /// Note printed and sent in the e-invoice for `export` items (tax category G); required
+    /// when such an item is present. The default depends on `locale`
+    /// (`Tax-exempt export supply (§ 4 No. 1a in conjunction with § 6 UStG)` for `en-de`).
+    #[schema(
+        default = "Steuerfreie Ausfuhrlieferung (§ 4 Nr. 1a i. V. m. § 6 UStG)",
+        max_length = 200
+    )]
+    pub export_reason: Option<String>,
     /// Note printed and sent in the e-invoice under the `small-business` scheme; required then.
     /// The default depends on `locale` (`This supply is exempt from VAT under the small
     /// business scheme (§ 19 UStG).` for `en-de`).
@@ -289,6 +324,12 @@ pub struct Recipient {
     /// Buyer reference (Leitweg-ID for public customers); required by XRechnung.
     #[schema(max_length = 200)]
     pub buyer_reference: String,
+    /// Country of the recipient as ISO 3166-1 alpha-2 code (Greece `GR`); empty or omitted means
+    /// `DE`. It is the buyer country (BT-55) of the e-invoice, printed below the city when it is
+    /// not `DE`, and the delivery country (BT-80) of `intra-community` items, which must go to an
+    /// EU member state other than Germany.
+    #[schema(default = "DE", max_length = 2)]
+    pub country: String,
 }
 
 #[derive(Deserialize, Serialize, Default, Clone, ToSchema)]
@@ -305,13 +346,14 @@ pub struct Item {
     /// Net unit price in euro (between -1e9 and 1e9).
     #[schema(required = true, minimum = -1e9, maximum = 1e9)]
     pub price: f64,
-    /// Tax rate in percent: 19 or 7 for `standard` items (default 19), 0 for `exempt` and
-    /// `reverse-charge` items (default 0).
+    /// Tax rate in percent: 19 or 7 for `standard` items (default 19), 0 for `exempt`,
+    /// `reverse-charge`, `intra-community` and `export` items (default 0).
     #[schema(value_type = Option<i64>, default = 19)]
     pub tax_rate: Option<f64>,
-    /// VAT treatment: `standard`, `exempt` (§ 4 UStG, tax category E) or `reverse-charge`
-    /// (§ 13b UStG, tax category AE). Without it a rate of 0 % means `exempt`, any other
-    /// rate `standard`. Ignored under `settings.vatScheme = small-business`.
+    /// VAT treatment: `standard`, `exempt` (§ 4 UStG, tax category E), `reverse-charge`
+    /// (§ 13b UStG, tax category AE), `intra-community` (§ 4 Nr. 1b with § 6a UStG, tax category K)
+    /// or `export` (§ 4 Nr. 1a with § 6 UStG, tax category G). Without it a rate of 0 % means
+    /// `exempt`, any other rate `standard`. Ignored under `settings.vatScheme = small-business`.
     pub tax_category: Option<String>,
 }
 
@@ -547,6 +589,20 @@ pub fn check_settings(s: &Settings, e: &mut Errors) -> CheckedSettings {
             MAX_SHORT,
             false,
         ),
+        "intraCommunityReason": text(
+            e,
+            "settings.intraCommunityReason",
+            s.intra_community_reason.as_deref().unwrap_or(notes.intra_community),
+            MAX_SHORT,
+            false,
+        ),
+        "exportReason": text(
+            e,
+            "settings.exportReason",
+            s.export_reason.as_deref().unwrap_or(notes.export),
+            MAX_SHORT,
+            false,
+        ),
         "smallBusinessReason": text(
             e,
             "settings.smallBusinessReason",
@@ -586,7 +642,7 @@ pub fn check_settings(s: &Settings, e: &mut Errors) -> CheckedSettings {
 
 /// Tax category and rate of an item (`ip` is its path). Without `taxCategory` a rate of 0 means
 /// `exempt`, any other rate `standard`; the rate defaults to 19 for `standard` and must be 0 for
-/// `exempt` and `reverse-charge` items.
+/// every other category.
 pub(crate) fn check_item_tax(item: &Item, ip: &str, e: &mut Errors) -> (&'static str, i64) {
     let rate = match item.tax_rate {
         None => None,
@@ -626,7 +682,7 @@ pub(crate) fn check_item_tax(item: &Item, ip: &str, e: &mut Errors) -> (&'static
         (category, Some(rate)) if rate != 0 => {
             e.add(
                 &format!("{ip}.taxRate"),
-                "must be 0 for exempt and reverse-charge items",
+                "must be 0 for exempt, reverse-charge, intra-community and export items",
             );
             (category, 0)
         }
@@ -635,7 +691,8 @@ pub(crate) fn check_item_tax(item: &Item, ip: &str, e: &mut Errors) -> (&'static
 }
 
 /// The VAT notes the PDF must print: the § 19 UStG note under the small-business scheme, otherwise
-/// the § 13b UStG note when an item is `reverse-charge`. Only for documents with prices.
+/// the note of every `reverse-charge` (§ 13b UStG), `intra-community` and `export` item. Only for
+/// documents with prices.
 pub(crate) fn check_vat_notes<'a>(
     s: &Settings,
     items: impl IntoIterator<Item = &'a Item>,
@@ -646,14 +703,105 @@ pub(crate) fn check_vat_notes<'a>(
         if blank(&s.small_business_reason) {
             e.add("settings.smallBusinessReason", "is required");
         }
-    } else if blank(&s.reverse_charge_reason)
-        && items
-            .into_iter()
-            .any(|item| check_item_tax(item, "", &mut Errors::default()).0 == "reverse-charge")
-    {
-        e.add("settings.reverseChargeReason", "is required");
+        return;
+    }
+    let categories: Vec<&str> = items
+        .into_iter()
+        .map(|item| check_item_tax(item, "", &mut Errors::default()).0)
+        .collect();
+    for (category, field, reason) in [
+        (
+            "reverse-charge",
+            "settings.reverseChargeReason",
+            &s.reverse_charge_reason,
+        ),
+        (
+            "intra-community",
+            "settings.intraCommunityReason",
+            &s.intra_community_reason,
+        ),
+        ("export", "settings.exportReason", &s.export_reason),
+    ] {
+        if blank(reason) && categories.contains(&category) {
+            e.add(field, "is required");
+        }
     }
 }
+
+/// The recipient country code as written: upper-cased, `DE` when empty (not checked).
+pub(crate) fn country_code(raw: &str) -> String {
+    let code = raw.trim().to_uppercase();
+    if code.is_empty() {
+        "DE".into()
+    } else {
+        code
+    }
+}
+
+/// Country of a recipient (`path` is its field path): the upper-cased ISO code, `DE` when empty.
+pub(crate) fn check_country(raw: &str, path: &str, e: &mut Errors) -> String {
+    let code = country_code(raw);
+    if !crate::einvoice_parse::COUNTRIES
+        .split(' ')
+        .any(|c| c == code)
+    {
+        e.add(
+            path,
+            "must be an ISO 3166-1 alpha-2 country code such as DE or FR",
+        );
+        return "DE".into();
+    }
+    code
+}
+
+/// The country line printed below the city: none for `DE`; names exist for the EU member states and
+/// a few neighbours, any other valid code is printed as it is.
+pub(crate) fn country_label(code: &str, english: bool) -> Option<String> {
+    if code == "DE" {
+        return None;
+    }
+    Some(
+        COUNTRY_NAMES
+            .iter()
+            .find(|(c, _, _)| *c == code)
+            .map(|(_, de, en)| if english { *en } else { *de })
+            .unwrap_or(code)
+            .to_string(),
+    )
+}
+
+const COUNTRY_NAMES: &[(&str, &str, &str)] = &[
+    ("AT", "Österreich", "Austria"),
+    ("BE", "Belgien", "Belgium"),
+    ("BG", "Bulgarien", "Bulgaria"),
+    ("CH", "Schweiz", "Switzerland"),
+    ("CY", "Zypern", "Cyprus"),
+    ("CZ", "Tschechien", "Czechia"),
+    ("DK", "Dänemark", "Denmark"),
+    ("EE", "Estland", "Estonia"),
+    ("ES", "Spanien", "Spain"),
+    ("FI", "Finnland", "Finland"),
+    ("FR", "Frankreich", "France"),
+    ("GB", "Vereinigtes Königreich", "United Kingdom"),
+    ("GR", "Griechenland", "Greece"),
+    ("HR", "Kroatien", "Croatia"),
+    ("HU", "Ungarn", "Hungary"),
+    ("IE", "Irland", "Ireland"),
+    ("IT", "Italien", "Italy"),
+    ("LT", "Litauen", "Lithuania"),
+    ("LU", "Luxemburg", "Luxembourg"),
+    ("LV", "Lettland", "Latvia"),
+    ("MT", "Malta", "Malta"),
+    ("NL", "Niederlande", "Netherlands"),
+    ("NO", "Norwegen", "Norway"),
+    ("PL", "Polen", "Poland"),
+    ("PT", "Portugal", "Portugal"),
+    ("RO", "Rumänien", "Romania"),
+    ("SE", "Schweden", "Sweden"),
+    ("SI", "Slowenien", "Slovenia"),
+    ("SK", "Slowakei", "Slovakia"),
+    ("US", "USA", "United States"),
+];
 
 pub fn check_invoice(inv: &Invoice, path: &str, e: &mut Errors) -> JsonValue {
     let date = match valid_date(&inv.date) {
@@ -718,6 +866,7 @@ pub fn check_invoice(inv: &Invoice, path: &str, e: &mut Errors) -> JsonValue {
     }
     let r = &inv.recipient;
     let rp = format!("{path}.recipient");
+    let country = check_country(&r.country, &format!("{rp}.country"), e);
     let recipient = json!({
         "name": text(e, &format!("{rp}.name"), &r.name, MAX_SHORT, true),
         "address": text(e, &format!("{rp}.address"), &r.address, MAX_SHORT, true),
@@ -725,6 +874,7 @@ pub fn check_invoice(inv: &Invoice, path: &str, e: &mut Errors) -> JsonValue {
         "vatId": text(e, &format!("{rp}.vatId"), &r.vat_id, MAX_SHORT, false),
         "email": text(e, &format!("{rp}.email"), &r.email, MAX_SHORT, false),
         "buyerReference": text(e, &format!("{rp}.buyerReference"), &r.buyer_reference, MAX_SHORT, false),
+        "country": country,
     });
     let items: Vec<JsonValue> = inv
         .items
