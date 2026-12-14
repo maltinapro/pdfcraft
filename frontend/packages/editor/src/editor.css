@@ -455,6 +455,9 @@
 .app-editor .field { position: relative; gap: 0; }
 .app-editor .field-label { position: absolute; z-index: 1; top: 8px; left: 16px; right: 16px; overflow: hidden; color: var(--color-on-surface-variant); font-size: var(--type-label-m); font-weight: var(--weight-label); line-height: 16px; pointer-events: none; text-overflow: ellipsis; white-space: nowrap; }
 .app-editor .field:focus-within .field-label { color: var(--zone-color, var(--color-primary)); }
+.app-editor .field-label-help { overflow: visible; }
+.app-editor .field-label-help .field-help { color: var(--color-on-surface-variant); }
+.app-editor .field-label-help .field-help:hover { color: var(--color-primary); }
 .app-editor .field input:not([type='checkbox']):not([type='radio']):not([type='color']),
 .app-editor .field select,
 .app-editor .field textarea {

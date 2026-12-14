@@ -11,6 +11,13 @@ bots:
     path_regex: ^/($|index\.html$|impressum\.html$|datenschutz\.html$|assets/|favicon|robots\.txt$|sitemap\.xml$)
     action: ALLOW
 
+  # The user manual (German /handbuch/, English /en/manual/) stays open, so search engines can
+  # index it and the "?" help links of the editor open at once. Listed explicitly so that a
+  # stricter default rule below cannot lock it; to challenge it instead, set CHALLENGE here.
+  - name: manual
+    path_regex: ^/(handbuch|en/manual)/
+    action: ALLOW
+
   # The configurator needs a solved proof-of-work challenge. The resulting cookie is what
   # entitles the browser to request a free token. Every client, curl included.
   - name: configurator

@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { Article, Contact } from './lib/catalog'
 import type { Doc, DocKind, ZoneRect } from './lib/documents'
+import type { HelpTopic } from './lib/help'
 import type { Invoice, PostageStamp, Recipient, Settings } from './lib/types'
 
 /** What the editor asks the host to render. `document` is an `Invoice` for `kind === 'invoice'`, otherwise a `Doc`. */
@@ -95,6 +96,11 @@ export interface EditorAdapter {
   extractXml?(pdf: Blob, fileName: string): Promise<string | null>
   /** Called when the preview cannot be drawn. */
   reportError?(kind: EditorErrorKind): void
+  /**
+   * URL of the manual section for this topic in the current UI language; without it no help icons are shown.
+   * Return `null` for a topic the host has no section for.
+   */
+  helpHref?(topic: HelpTopic): string | null
 }
 
 const NO_ADAPTER: EditorAdapter = {

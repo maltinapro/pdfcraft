@@ -19,7 +19,9 @@ export * from './lib/errors'
 export * from './lib/apiErrors'
 export * from './lib/format'
 export * from './lib/i18n'
+export * from './lib/help'
 export { downloadBlob } from './lib/download'
 
 // Building blocks the host app can reuse
 export { Field, SearchSelectField, SelectField, TextAreaField, TextField } from './components/ui/Field'
+export { HelpLink } from './components/ui/HelpLink'

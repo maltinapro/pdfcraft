@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Field, TextField } from './ui/Field'
 import { errorId, useFieldIssue, useFieldPropsFor } from './FormIssues'
 import { ArticlePicker } from './MasterDataPickers'
@@ -30,6 +30,7 @@ export function ItemsEditor({ items, onChange, prices = true, negative = false, 
   useLang()
   const fieldProps = useFieldPropsFor()
   const listIssue = useFieldIssue('items')
+  const labelIds = useId()
   const setItem = (id: string, patch: Partial<InvoiceItem>) =>
     onChange(items.map((item) => (item.id === id ? { ...item, ...patch } : item)))
 
@@ -149,7 +150,7 @@ export function ItemsEditor({ items, onChange, prices = true, negative = false, 
               </button>
             </span>
           </div>
-          <TextField field={`items[${index}].description`} label={tr('Beschreibung', 'Description')} value={item.description} onChange={(v) => setItem(item.id, { description: v })} />
+          <TextField field={`items[${index}].description`} label={tr('Beschreibung', 'Description')} value={item.description} onChange={(v) => setItem(item.id, { description: v })} help="items" />
           <div className="item-row">
             <Field field={`items[${index}].quantity`} label={tr('Menge', 'Quantity')}>
               <input
@@ -183,8 +184,9 @@ export function ItemsEditor({ items, onChange, prices = true, negative = false, 
                 />
               </Field>
               {vatScheme !== 'small-business' && (
-                <Field field={`items[${index}].taxCategory`} label={tr('USt.', 'VAT')}>
+                <Field field={`items[${index}].taxCategory`} label={tr('USt.', 'VAT')} help="vat-per-item" labelId={`${labelIds}-tax-${index}`}>
                   <select
+                    aria-labelledby={`${labelIds}-tax-${index}`}
                     {...fieldProps(`items[${index}].taxCategory`)}
                     value={treatmentValue(item)}
                     onChange={(e) => setItem(item.id, treatmentPatch(e.target.value))}
