@@ -1,24 +1,47 @@
 import { type KeyboardEvent, type ReactNode, useId, useState } from 'react'
 import { errorId, useFieldIssue, useFieldProps } from '../FormIssues'
+import type { HelpTopic } from '../../lib/help'
 import { tr, uiLocale } from '../../lib/i18n'
+import { HelpLink, useHelpHref } from './HelpLink'
 
 interface FieldProps {
   label: string
   children: ReactNode
   hint?: string
   field?: string
+  /** Manual section shown as a "?" link after the label (only when the host's adapter has `helpHref`). */
+  help?: HelpTopic
+  /**
+   * Id for the label text. With a help link, pass it and set `aria-labelledby={labelId}` on the input, so the input's
+   * name stays the label text without the link (the built-in fields below do this).
+   */
+  labelId?: string
 }
 
-export function Field({ label, children, hint, field }: FieldProps) {
+export function Field({ label, children, hint, field, help, labelId }: FieldProps) {
   const issue = useFieldIssue(field)
+  const helpHref = useHelpHref(help)
   return (
     <label className={`field${issue ? ` field-${issue.level === 'error' ? 'invalid' : 'warn'}` : ''}`}>
-      <span className="field-label">{label}</span>
+      {helpHref ? (
+        <span className="field-label field-label-help">
+          <span className="field-label-text" id={labelId}>{label}</span>
+          <HelpLink topic={help} label={label} />
+        </span>
+      ) : (
+        <span className="field-label" id={labelId}>{label}</span>
+      )}
       {children}
       {issue && field && <span className="field-message" id={errorId(field)}>{issue.message}</span>}
       {hint && <span className="field-hint">{hint}</span>}
     </label>
   )
+}
+
+/** Id for `Field`'s `labelId` and the input's `aria-labelledby`, only when a help link is shown next to the label. */
+function useHelpLabelId(help: HelpTopic | undefined): string | undefined {
+  const id = useId()
+  return useHelpHref(help) ? id : undefined
 }
 
 interface TextFieldProps {
@@ -29,17 +52,19 @@ interface TextFieldProps {
   type?: 'text' | 'email' | 'date'
   placeholder?: string
   field?: string
+  help?: HelpTopic
 }
 
-export function TextField({ label, value, onChange, hint, type = 'text', placeholder, field }: TextFieldProps) {
+export function TextField({ label, value, onChange, hint, type = 'text', placeholder, field, help }: TextFieldProps) {
   const props = useFieldProps(field)
+  const labelId = useHelpLabelId(help)
   const dateText =
     type === 'date' && value && !Number.isNaN(new Date(`${value}T00:00:00`).getTime())
       ? new Intl.DateTimeFormat(uiLocale(), { dateStyle: 'long' }).format(new Date(`${value}T00:00:00`))
       : undefined
   return (
-    <Field label={label} hint={dateText ?? hint} field={field}>
-      <input type={type} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} {...props} />
+    <Field label={label} hint={dateText ?? hint} field={field} help={help} labelId={labelId}>
+      <input type={type} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} aria-labelledby={labelId} {...props} />
     </Field>
   )
 }
@@ -51,13 +76,15 @@ interface SelectFieldProps {
   options: Array<{ value: string; label: string }>
   hint?: string
   field?: string
+  help?: HelpTopic
 }
 
-export function SelectField({ label, value, onChange, options, hint, field }: SelectFieldProps) {
+export function SelectField({ label, value, onChange, options, hint, field, help }: SelectFieldProps) {
   const props = useFieldProps(field)
+  const labelId = useHelpLabelId(help)
   return (
-    <Field label={label} hint={hint} field={field}>
-      <select value={value} onChange={(e) => onChange(e.target.value)} {...props}>
+    <Field label={label} hint={hint} field={field} help={help} labelId={labelId}>
+      <select value={value} onChange={(e) => onChange(e.target.value)} aria-labelledby={labelId} {...props}>
         {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
       </select>
     </Field>
@@ -73,9 +100,10 @@ export function matchesQuery(label: string, query: string): boolean {
 }
 
 /** Like `SelectField`, but the options can be filtered by typing (for long lists). */
-export function SearchSelectField({ label, value, onChange, options, hint, field }: SelectFieldProps) {
+export function SearchSelectField({ label, value, onChange, options, hint, field, help }: SelectFieldProps) {
   const props = useFieldProps(field)
   const listId = useId()
+  const labelId = useHelpLabelId(help)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState<string | null>(null)
   const [active, setActive] = useState(0)
@@ -114,7 +142,7 @@ export function SearchSelectField({ label, value, onChange, options, hint, field
   }
 
   return (
-    <Field label={label} hint={hint} field={field}>
+    <Field label={label} hint={hint} field={field} help={help} labelId={labelId}>
       <span className="combo">
       <input
         type="text"
@@ -123,6 +151,7 @@ export function SearchSelectField({ label, value, onChange, options, hint, field
         aria-expanded={open}
         aria-controls={listId}
         aria-activedescendant={open && shown[active] ? `${listId}-${active}` : undefined}
+        aria-labelledby={labelId}
         autoComplete="off"
         spellCheck={false}
         value={query ?? selected?.label ?? ''}
@@ -178,13 +207,15 @@ interface TextAreaFieldProps {
   rows?: number
   field?: string
   hint?: string
+  help?: HelpTopic
 }
 
-export function TextAreaField({ label, value, onChange, rows = 3, field, hint }: TextAreaFieldProps) {
+export function TextAreaField({ label, value, onChange, rows = 3, field, hint, help }: TextAreaFieldProps) {
   const props = useFieldProps(field)
+  const labelId = useHelpLabelId(help)
   return (
-    <Field label={label} hint={hint} field={field}>
-      <textarea rows={rows} value={value} onChange={(e) => onChange(e.target.value)} {...props} />
+    <Field label={label} hint={hint} field={field} help={help} labelId={labelId}>
+      <textarea rows={rows} value={value} onChange={(e) => onChange(e.target.value)} aria-labelledby={labelId} {...props} />
     </Field>
   )
 }

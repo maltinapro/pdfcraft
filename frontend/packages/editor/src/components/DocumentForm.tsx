@@ -27,7 +27,7 @@ export function DocumentForm({ spec, doc, onChange, zone, vatScheme }: Props) {
       {zone === 'details' && <section className="form-section" data-zone="details">
         <h3>{spec.label}</h3>
         {!spec.letter && (
-          <TextField field="number" label={spec.numberLabel ?? tr('Nummer', 'Number')} value={doc.number} onChange={(v) => set('number', v)} />
+          <TextField field="number" label={spec.numberLabel ?? tr('Nummer', 'Number')} value={doc.number} onChange={(v) => set('number', v)} help="invoice-number" />
         )}
         <TextField field="date" label={spec.dateLabel} type="date" value={doc.date} onChange={(v) => set('date', v)} />
         {spec.reference && (
@@ -37,16 +37,17 @@ export function DocumentForm({ spec, doc, onChange, zone, vatScheme }: Props) {
             hint={spec.reference.hint}
             value={doc.reference}
             onChange={(v) => set('reference', v)}
+            help={spec.kind === 'credit-note' ? 'credit-note' : undefined}
           />
         )}
         {spec.referenceDate && (
-          <TextField field="referenceDate" label={spec.referenceDate} type="date" value={doc.referenceDate} onChange={(v) => set('referenceDate', v)} />
+          <TextField field="referenceDate" label={spec.referenceDate} type="date" value={doc.referenceDate} onChange={(v) => set('referenceDate', v)} help={spec.kind === 'credit-note' ? 'credit-note' : undefined} />
         )}
         {spec.validUntil && (
-          <TextField field="validUntil" label={spec.validUntil} type="date" value={doc.validUntil} onChange={(v) => set('validUntil', v)} />
+          <TextField field="validUntil" label={spec.validUntil} type="date" value={doc.validUntil} onChange={(v) => set('validUntil', v)} help="offer-validity" />
         )}
         {spec.deliveryDate && (
-          <TextField field="deliveryDate" label={spec.deliveryDate} type="date" value={doc.deliveryDate} onChange={(v) => set('deliveryDate', v)} />
+          <TextField field="deliveryDate" label={spec.deliveryDate} type="date" value={doc.deliveryDate} onChange={(v) => set('deliveryDate', v)} help="delivery-date" />
         )}
         {spec.intro !== undefined && (
           <TextAreaField field="intro" label={tr('Einleitung', 'Introduction')} value={doc.intro} onChange={(v) => set('intro', v)} />
@@ -57,7 +58,7 @@ export function DocumentForm({ spec, doc, onChange, zone, vatScheme }: Props) {
         <h3>{tr('Empfänger', 'Recipient')}</h3>
         <RecipientPicker recipient={doc.recipient} onPick={(recipient) => onChange({ ...doc, recipient })} autoFocus />
         <TextField field="recipient.name" label={tr('Name', 'Name')} value={doc.recipient.name} onChange={(v) => setRecipient('name', v)} />
-        <TextField field="recipient.address" label={tr('Straße / Hausnummer', 'Street / house number')} value={doc.recipient.address} onChange={(v) => setRecipient('address', v)} />
+        <TextField field="recipient.address" label={tr('Straße / Hausnummer', 'Street / house number')} value={doc.recipient.address} onChange={(v) => setRecipient('address', v)} help="recipient-address" />
         <TextField field="recipient.city" label={tr('PLZ / Ort', 'Postcode / city')} value={doc.recipient.city} onChange={(v) => setRecipient('city', v)} />
         <SearchSelectField
           field="recipient.country"
@@ -65,12 +66,13 @@ export function DocumentForm({ spec, doc, onChange, zone, vatScheme }: Props) {
           value={doc.recipient.country ?? ''}
           onChange={(v) => setRecipient('country', v)}
           options={countryOptions(doc.recipient.country ?? '')}
+          help="recipient-country"
         />
         {spec.einvoice && (
           <>
-            <TextField field="recipient.vatId" label={tr('USt-IdNr. (E-Rechnung)', 'VAT ID (e-invoice)')} value={doc.recipient.vatId ?? ''} onChange={(v) => setRecipient('vatId', v)} />
+            <TextField field="recipient.vatId" label={tr('USt-IdNr. (E-Rechnung)', 'VAT ID (e-invoice)')} value={doc.recipient.vatId ?? ''} onChange={(v) => setRecipient('vatId', v)} help="customer-vat-id" />
             <TextField field="recipient.email" label={tr('E-Mail (E-Rechnung)', 'E-mail (e-invoice)')} value={doc.recipient.email ?? ''} onChange={(v) => setRecipient('email', v)} />
-            <TextField field="recipient.buyerReference" label={tr('Leitweg-ID / Käuferreferenz', 'Leitweg ID / buyer reference')} value={doc.recipient.buyerReference ?? ''} onChange={(v) => setRecipient('buyerReference', v)} />
+            <TextField field="recipient.buyerReference" label={tr('Leitweg-ID / Käuferreferenz', 'Leitweg ID / buyer reference')} value={doc.recipient.buyerReference ?? ''} onChange={(v) => setRecipient('buyerReference', v)} help="leitweg-id" />
           </>
         )}
       </section>}
@@ -88,7 +90,7 @@ export function DocumentForm({ spec, doc, onChange, zone, vatScheme }: Props) {
       {zone === 'details' && spec.reason && (
         <section className="form-section" data-zone="details">
           <h3>{spec.reason}</h3>
-          <TextAreaField field="reason" label={tr('Begründung (optional)', 'Reason (optional)')} value={doc.reason} onChange={(v) => set('reason', v)} />
+          <TextAreaField field="reason" label={tr('Begründung (optional)', 'Reason (optional)')} value={doc.reason} onChange={(v) => set('reason', v)} help={spec.kind === 'credit-note' ? 'credit-note' : undefined} />
         </section>
       )}
 

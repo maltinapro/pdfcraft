@@ -1,6 +1,7 @@
 import type { MouseEvent, ReactNode } from 'react'
-import { tr } from '@maltinapro/pdfcraft-editor'
+import { tr, useLang } from '@maltinapro/pdfcraft-editor'
 import { AppIcon } from '@maltinapro/pdfcraft-design'
+import { manualHref } from '../lib/manual'
 import { routeHref } from '../lib/router'
 import { HeaderNav } from './HeaderNav'
 import { LangToggle } from './LangToggle'
@@ -20,6 +21,8 @@ interface Props {
 const EDITOR_ROUTES = ['invoice', 'credit-note', 'offer', 'order', 'delivery-note', 'letter', 'sender']
 
 export function AppHeader({ title, route = '', unsaved = 0, children, editor = false, back }: Props) {
+  // The help link follows the UI language, also right after switching it in the same menu
+  const lang = useLang()
   return (
     <header className={`app-header${editor ? ' app-header-editor' : ''}`}>
       {back ? (
@@ -49,7 +52,7 @@ export function AppHeader({ title, route = '', unsaved = 0, children, editor = f
             <div className="header-overflow-label">{tr('Farbschema', 'Color theme')}</div>
             <ThemeToggle />
             <span className="app-version">{tr('Version', 'Version')} {__APP_VERSION__}</span>
-            <a className="help-link" href="https://github.com/maltinapro/pdfcraft/tree/main/docs" target="_blank" rel="noopener noreferrer">
+            <a className="help-link" href={manualHref(lang)}>
               <AppIcon name="help" size={18} /> {tr('Hilfe und Anleitungen', 'Help and guides')}
             </a>
           </div>

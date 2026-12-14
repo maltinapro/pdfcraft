@@ -6,12 +6,12 @@ import { join } from 'node:path'
 const assets = join(import.meta.dirname, '..', 'dist', 'assets')
 
 const budgets = [
-  { pattern: /^app-.*\.js$/, limitKb: 316 }, // +3 kB for the document detail route, "Use as template" with undo and the list row links, +1 kB for the VAT notes per language and credit-note e-invoice hints, +1.5 kB for the VATEX list and labels, +4.5 kB for the K/G notes and the country list
+  { pattern: /^app-.*\.js$/, limitKb: 318 }, // +2 kB for the manual help-topic URLs (topics.generated.json) and the help link, +3 kB for the document detail route, "Use as template" with undo and the list row links, +1 kB for the VAT notes per language and credit-note e-invoice hints, +1.5 kB for the VATEX list and labels, +4.5 kB for the K/G notes and the country list
   { pattern: /^app-.*\.css$/, limitKb: 47 },
   // the design package's ui.css is bundled into the app CSS since Vite 8.4 (no separate `src-*.css` chunk)
   { pattern: /^landing-.*\.css$/, limitKb: 25.3 },
   { pattern: /^pdf-.*\.js$/, limitKb: 550.1 },
-  { pattern: /^PaperEditor-.*\.js$/, limitKb: 62 }, // +1.5 kB for the K/G notes, hints and the country field
+  { pattern: /^PaperEditor-.*\.js$/, limitKb: 62.5 }, // +0.5 kB for the "?" help props on the fields, +1.5 kB for the K/G notes, hints and the country field
   // shared by the paper editor and the read-only `PdfPreview` (detail view of an issued document), so Vite names the chunk `editor-*.css`
   { pattern: /^editor-.*\.css$/, limitKb: 30 },
   { pattern: /^ViewerPage-.*\.js$/, limitKb: 55.3 },

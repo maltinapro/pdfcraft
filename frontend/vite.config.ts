@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
@@ -23,6 +23,19 @@ const currentPage = (header: string, pagePath: string) => {
 }
 const themeBootstrap = '<script src="/static-theme.js"></script>\n'
 
+// User manual pages, generated from manual/**/*.md by scripts/build-manual.mjs (predev/prebuild) into handbuch/ (German)
+// and en/manual/ (English); they are git-ignored and listed here so the build emits them like the other static pages
+const manualInputs = () => {
+  const inputs: Record<string, string> = {}
+  for (const [lang, dir] of [['de', 'handbuch'], ['en', 'en/manual']]) {
+    const base = resolve(import.meta.dirname, dir)
+    if (!existsSync(base)) continue
+    const pages = readdirSync(base, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('index.html'))
+    for (const page of pages) inputs[`manual-${lang}-${page.replace(/\/?index\.html$/, '') || 'index'}`] = join(base, page)
+  }
+  return inputs
+}
+
 export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(appVersion) },
   plugins: [
@@ -44,7 +57,7 @@ export default defineConfig({
       transformIndexHtml: {
         order: 'pre',
         handler: (html, ctx) => html
-          .replace(/(<link rel="stylesheet" href="\/src\/(?:landing|site)\.css"\s*\/?>)/, `${themeBootstrap}$1`)
+          .replace(/(<link rel="stylesheet" href="\/src\/(?:landing|site|manual)\.css"\s*\/?>)/, `${themeBootstrap}$1`)
           .replace('<!-- site-header -->', () => currentPage(partial('site-header', html), ctx.path))
           .replace('<!-- site-footer -->', () => partial('site-footer', html))
           .replaceAll('__APP_VERSION__', appVersion),
@@ -80,6 +93,7 @@ export default defineConfig({
         datenschutz: resolve(import.meta.dirname, 'datenschutz.html'),
         agb: resolve(import.meta.dirname, 'agb.html'),
         widerruf: resolve(import.meta.dirname, 'widerruf.html'),
+        ...manualInputs(),
       },
       output: {
         // Emit assets with a .mjs extension (the pdf.js worker) as .js: some servers (nginx:alpine) send .mjs as

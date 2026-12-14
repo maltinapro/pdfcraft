@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Field } from './ui/Field'
+import { HelpLink } from './ui/HelpLink'
 import { tr, uiLocale, useLang } from '../lib/i18n'
 import { useAdapter, type PostageProduct } from '../adapter'
 import { friendlyError } from '../lib/apiErrors'
@@ -136,7 +137,10 @@ export function PostageSection({ postage, onChange }: Props) {
 
   return (
     <section className="form-section postage" data-field="postage" tabIndex={-1}>
-      <h3>{tr('Porto / Briefmarke', 'Postage / stamp')}</h3>
+      <div className="form-heading-help">
+        <h3>{tr('Porto / Briefmarke', 'Postage / stamp')}</h3>
+        <HelpLink topic="postage" label={tr('Porto / Briefmarke', 'Postage / stamp')} />
+      </div>
 
       {postage ? (
         <>

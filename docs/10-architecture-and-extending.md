@@ -43,6 +43,7 @@ pdfcraft/
 ├── frontend/                         # React + Vite
 │   ├── public/                       # Logo (logo.svg), favicons, icons, og-image, robots.txt, sitemap.xml
 │   ├── partials/site-{header,footer}.html  # Header and footer shared by all static pages (`<!-- site-header -->`, `<!-- site-footer -->`; `.en.html` variants)
+│   ├── manual/{de,en}/*.md           # User manual sources (Markdown + front matter); scripts/build-manual.mjs renders them into handbuch/ and en/manual/ (git-ignored) and writes manual/topics.generated.json
 │   ├── <slug>/index.html             # Static SEO pages (zugferd-rechnung-erstellen, xrechnung-generator, stornorechnung-gutschrift-e-rechnung, e-rechnungspflicht, zugferd-xrechnung-pruefen)
 │   ├── packages/design/              # @maltinapro/pdfcraft-design (npm workspace, MIT): tokens.css, ui.css, components (Button, Card, Banner, Menu, ...), icons, theme; see its README + CHANGELOG
 │   ├── packages/editor/              # @maltinapro/pdfcraft-editor (npm workspace, MIT): PaperEditor, zone model, forms, preview, adapter interface; see its README
@@ -97,7 +98,7 @@ Both packages ship TypeScript sources; test files (`src/**/*.test.*`) are exclud
 
 The paper-first editor is its own package, `@maltinapro/pdfcraft-editor` (`frontend/packages/editor`, an npm workspace; MIT; versioned by git tags `editor-vX.Y.Z` and published to GitHub Packages by `.github/workflows/release-editor-package.yml`). The app uses it like any other host:
 
-- `PaperEditor` (lazy, its own chunk) gets the controlled `settings` and `document`, an `EditorAdapter` and optional slots (`header`, `banner`, `renderDownloaded`). The package keeps **no storage and calls no API itself**; everything comes through the adapter: `render` (required; PDF + zone rectangles), `customers`/`articles` (list/subscribe/save), `postage`, `extractXml`, `reportError`. The app's adapter is `frontend/src/lib/editorAdapter.ts`; the interface is documented in `frontend/packages/editor/README.md` and typed in `adapter.tsx`.
+- `PaperEditor` (lazy, its own chunk) gets the controlled `settings` and `document`, an `EditorAdapter` and optional slots (`header`, `banner`, `renderDownloaded`). The package keeps **no storage and calls no API itself**; everything comes through the adapter: `render` (required; PDF + zone rectangles), `customers`/`articles` (list/subscribe/save), `postage`, `extractXml`, `reportError`, `helpHref` (URL of the manual section for a `HelpTopic`; without it the fields show no "?" help links). The app's adapter is `frontend/src/lib/editorAdapter.ts`; the interface is documented in `frontend/packages/editor/README.md` and typed in `adapter.tsx`.
 - The package reads the document model (types, `DOC_SPECS`, `ZONES`, validation, `apiErrors`) from its own `lib/`; the app imports them from `@maltinapro/pdfcraft-editor`. The UI language is held in memory by the package (`setLang`/`useLang`/`tr`), the app persists it (`lib/language.ts`).
 - CSS: the host supplies the design tokens (`@maltinapro/pdfcraft-design/tokens.css`) and the base layout; the package ships `base.css` (eager) and `editor.css` (with the lazy editor).
 - `src/boundary.test.ts` fails when the package imports from outside `src/` (other than `react`, `react-dom`, `pdfjs-dist`) or uses `localStorage`/`sessionStorage`/`indexedDB`/`fetch`. `npm run budget` limits the `PaperEditor-*` chunk and its shared `editor-*.css`.
@@ -210,7 +211,7 @@ Every direct dependency and why it is there (`backend/Cargo.toml`). `cargo deny 
 | `tracing`, `tracing-subscriber`, `prometheus-client` | JSON logs and metrics |
 | `utoipa` | Generates `docs/openapi.yaml` from the code |
 
-Frontend: `react`/`vite` (app), `pdfjs-dist` (legacy build; preview and viewer), `@fontsource-variable/inter` (self-hosted font), `swagger-ui-dist` (lazy API reference), `vitest` (tests), `oxlint` (lint; typescript-eslint cannot be used with TypeScript 7), `playwright` (screenshots).
+Frontend: `react`/`vite` (app), `marked` (dev dependency, build time only: renders the user manual's Markdown into static HTML; nothing of it ships to the browser), `pdfjs-dist` (legacy build; preview and viewer), `@fontsource-variable/inter` (self-hosted font), `swagger-ui-dist` (lazy API reference), `vitest` (tests), `oxlint` (lint; typescript-eslint cannot be used with TypeScript 7), `playwright` (screenshots).
 
 ## CI and dependency updates
 

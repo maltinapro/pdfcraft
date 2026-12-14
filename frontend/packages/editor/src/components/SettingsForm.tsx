@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Field, SearchSelectField, SelectField, TextAreaField, TextField } from './ui/Field'
 import { useFieldProps } from './FormIssues'
 import { tr, useLang } from '../lib/i18n'
@@ -48,6 +48,7 @@ export function SettingsForm({ settings, onChange, forInvoice = true, pricedItem
   const [logoError, setLogoError] = useState<string | null>(null)
   const [signatureError, setSignatureError] = useState<string | null>(null)
   const paymentProps = useFieldProps('settings.paymentDays')
+  const labelIds = useId()
 
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) =>
     onChange({ ...settings, [key]: value })
@@ -108,14 +109,16 @@ export function SettingsForm({ settings, onChange, forInvoice = true, pricedItem
           label={tr('Ansprechpartner', 'Contact person')}
           value={settings.sender.contactName}
           onChange={(v) => setSender('contactName', v)}
+          help="xrechnung-contact"
           hint={tr('Für XRechnung Pflicht (zusammen mit Telefon).', 'Required for XRechnung (together with phone).')}
         />
-        <TextField field="settings.sender.phone" label={tr('Telefon', 'Phone')} value={settings.sender.phone} onChange={(v) => setSender('phone', v)} />
+        <TextField field="settings.sender.phone" label={tr('Telefon', 'Phone')} value={settings.sender.phone} onChange={(v) => setSender('phone', v)} help="xrechnung-contact" />
         <TextField
           field="settings.sender.taxNr"
           label={tr('Steuernummer', 'Tax number')}
           value={settings.sender.taxNr}
           onChange={(v) => setSender('taxNr', v)}
+          help="tax-number-vat-id"
           hint={tr('Auf einer Rechnung muss Ihre Steuernummer oder USt-IdNr. stehen – eine von beiden genügt.', 'An invoice must show your tax number or VAT ID – one of the two is enough.')}
         />
         <TextField
@@ -123,6 +126,7 @@ export function SettingsForm({ settings, onChange, forInvoice = true, pricedItem
           label={tr('USt-IdNr.', 'VAT ID')}
           value={settings.sender.vatId}
           onChange={(v) => setSender('vatId', v)}
+          help="tax-number-vat-id"
           hint={tr('Beginnt mit „DE“, falls Sie eine haben.', 'Starts with “DE” if you have one.')}
         />
       </section>}
@@ -135,7 +139,7 @@ export function SettingsForm({ settings, onChange, forInvoice = true, pricedItem
             'Details required on business letters and invoices. They appear in the footer when “Structured” is chosen there.',
           )}
         </p>
-        <TextField field="settings.sender.legalForm" label={tr('Rechtsform', 'Legal form')} value={settings.sender.legalForm} onChange={(v) => setSender('legalForm', v)} />
+        <TextField field="settings.sender.legalForm" label={tr('Rechtsform', 'Legal form')} value={settings.sender.legalForm} onChange={(v) => setSender('legalForm', v)} help="legal-details" />
         <TextField field="settings.sender.registeredOffice" label={tr('Sitz', 'Registered office')} value={settings.sender.registeredOffice} onChange={(v) => setSender('registeredOffice', v)} />
         <TextField field="settings.sender.registerCourt" label={tr('Registergericht', 'Register court')} value={settings.sender.registerCourt} onChange={(v) => setSender('registerCourt', v)} />
         <TextField field="settings.sender.registerNumber" label={tr('Registernummer', 'Register number')} value={settings.sender.registerNumber} onChange={(v) => setSender('registerNumber', v)} />
@@ -147,7 +151,7 @@ export function SettingsForm({ settings, onChange, forInvoice = true, pricedItem
         <section className="form-section" data-zone="sender">
           <h3>{tr('Bankverbindung', 'Bank details')}</h3>
           <TextField field="settings.bank.name" label={tr('Bank', 'Bank')} value={settings.bank.name} onChange={(v) => setBank('name', v)} />
-          <TextField field="settings.bank.iban" label="IBAN" value={settings.bank.iban} onChange={(v) => setBank('iban', v)} />
+          <TextField field="settings.bank.iban" label="IBAN" value={settings.bank.iban} onChange={(v) => setBank('iban', v)} help="bank-details" />
           <TextField field="settings.bank.bic" label="BIC" value={settings.bank.bic} onChange={(v) => setBank('bic', v)} />
         </section>
       )}
@@ -155,8 +159,9 @@ export function SettingsForm({ settings, onChange, forInvoice = true, pricedItem
       {forInvoice && zone === 'details' && (
         <section className="form-section" data-zone="details">
           <h3>{tr('Zahlungsziel', 'Payment term')}</h3>
-          <Field field="settings.paymentDays" label={tr('Zahlungsziel (Tage)', 'Payment term (days)')}>
+          <Field field="settings.paymentDays" label={tr('Zahlungsziel (Tage)', 'Payment term (days)')} help="payment-terms" labelId={`${labelIds}-payment`}>
             <input
+              aria-labelledby={`${labelIds}-payment`}
               {...paymentProps}
               type="number"
               min={0}
@@ -175,6 +180,7 @@ export function SettingsForm({ settings, onChange, forInvoice = true, pricedItem
             label={tr('Besteuerung', 'VAT scheme')}
             value={settings.vatScheme}
             onChange={(v) => set('vatScheme', v as VatScheme)}
+            help="vat-scheme"
             options={VAT_SCHEMES.map((scheme) => ({ value: scheme.value, label: scheme.label }))}
             hint={tr(
               'Kleinunternehmer weisen keine Umsatzsteuer aus; die Steuerart der Positionen gilt dann nicht. Ob die Regelung für Sie gilt, klären Sie mit Ihrer Steuerberatung.',
@@ -188,6 +194,7 @@ export function SettingsForm({ settings, onChange, forInvoice = true, pricedItem
                 label={tr('Hinweis Kleinunternehmer', 'Small business note')}
                 value={settings.smallBusinessReason}
                 onChange={(v) => set('smallBusinessReason', v)}
+                help="small-business"
                 hint={tr('Wird auf dem Dokument gedruckt und in die E-Rechnung übernommen.', 'Printed on the document and copied into the e-invoice.')}
               />
               <SearchSelectField
@@ -195,6 +202,7 @@ export function SettingsForm({ settings, onChange, forInvoice = true, pricedItem
                 label={tr('Code der Befreiung (optional)', 'Exemption code (optional)')}
                 value={settings.smallBusinessReasonCode}
                 onChange={(v) => set('smallBusinessReasonCode', v)}
+                help="vatex-codes"
                 options={vatexOptions()}
                 hint={tr(
                   'Maschinenlesbarer Grund (BT-121) in der E-Rechnung. Die Liste hat keinen Code, der § 19 UStG nennt; ohne Code gilt nur der Hinweistext. Welcher Code passt, klären Sie mit Ihrer Steuerberatung.',
@@ -209,6 +217,7 @@ export function SettingsForm({ settings, onChange, forInvoice = true, pricedItem
                 label={tr('Hinweis Steuerbefreiung (§ 4 UStG)', 'Tax exemption note (§ 4 UStG)')}
                 value={settings.exemptionReason}
                 onChange={(v) => set('exemptionReason', v)}
+                help="tax-exempt"
                 hint={tr(
                   'Für Positionen „steuerfrei“. Nennen Sie die zutreffende Vorschrift, z. B. „Steuerfrei nach § 4 Nr. 14 UStG“.',
                   'For “exempt” items. Name the provision that applies, e.g. “Steuerfrei nach § 4 Nr. 14 UStG”.',
@@ -219,6 +228,7 @@ export function SettingsForm({ settings, onChange, forInvoice = true, pricedItem
                 label={tr('Code der Steuerbefreiung (optional)', 'Exemption code (optional)')}
                 value={settings.exemptionReasonCode}
                 onChange={(v) => set('exemptionReasonCode', v)}
+                help="vatex-codes"
                 options={vatexOptions()}
                 hint={tr(
                   'Maschinenlesbarer Grund (BT-121) in der E-Rechnung, zusätzlich zum Hinweis. Der Code gilt für das ganze Dokument; der Hinweis bleibt nötig. Welcher Code zu Ihrer Befreiung passt, klären Sie mit Ihrer Steuerberatung.',
@@ -230,6 +240,7 @@ export function SettingsForm({ settings, onChange, forInvoice = true, pricedItem
                 label={tr('Hinweis Reverse Charge (§ 13b UStG)', 'Reverse charge note (§ 13b UStG)')}
                 value={settings.reverseChargeReason}
                 onChange={(v) => set('reverseChargeReason', v)}
+                help="reverse-charge"
                 hint={tr(
                   'Für Positionen „Reverse Charge“, z. B. Bauleistungen an Bauleistende. Die Steuer schuldet der Kunde; seine USt-IdNr. gehört auf die Rechnung. Ob § 13b gilt, hängt von der Leistung und vom Kunden ab, nicht nur davon, dass er ein Unternehmen ist.',
                   'For “reverse charge” items, e.g. construction services to construction businesses. The customer owes the VAT; their VAT ID belongs on the invoice. Whether § 13b applies depends on the service and the customer, not only on the customer being a business.',
@@ -240,6 +251,7 @@ export function SettingsForm({ settings, onChange, forInvoice = true, pricedItem
                 label={tr('Hinweis innergemeinschaftliche Lieferung (Kategorie K)', 'Intra-community supply note (category K)')}
                 value={settings.intraCommunityReason}
                 onChange={(v) => set('intraCommunityReason', v)}
+                help="intra-community-supply"
                 hint={tr(
                   'Für Positionen „innergemeinschaftliche Lieferung“ (§ 4 Nr. 1b, § 6a UStG). Nötig sind Ihre USt-IdNr., die gültige USt-IdNr. des Kunden und ein Kunde in einem anderen EU-Land (Land beim Kunden wählen). Die Voraussetzungen, auch der Nachweis der Lieferung, prüfen Sie mit Ihrer Steuerberatung.',
                   'For “intra-community supply” items (§ 4 No. 1b, § 6a UStG). Your VAT ID, the customer’s valid VAT ID and a customer in another EU country (choose the country at the customer) are required. Check the conditions, including proof of delivery, with your tax adviser.',
@@ -250,6 +262,7 @@ export function SettingsForm({ settings, onChange, forInvoice = true, pricedItem
                 label={tr('Hinweis Ausfuhrlieferung (Kategorie G)', 'Export supply note (category G)')}
                 value={settings.exportReason}
                 onChange={(v) => set('exportReason', v)}
+                help="export-supply"
                 hint={tr(
                   'Für Positionen „Ausfuhrlieferung“ in ein Drittland (§ 4 Nr. 1a, § 6 UStG), z. B. Schweiz, Vereinigtes Königreich oder USA. Den Ausfuhrnachweis bewahren Sie selbst auf; die Voraussetzungen prüfen Sie mit Ihrer Steuerberatung.',
                   'For “export supply” items to a third country (§ 4 No. 1a, § 6 UStG), e.g. Switzerland, the United Kingdom or the USA. You keep the proof of export yourself; check the conditions with your tax adviser.',
@@ -296,8 +309,8 @@ export function SettingsForm({ settings, onChange, forInvoice = true, pricedItem
             ))}
           </select>
         </Field>
-        <Field label={tr('Dokumentsprache / Document language', 'Document language / Dokumentsprache')}>
-          <select value={settings.locale} onChange={(e) => onChange(withLocale(settings, e.target.value))}>
+        <Field label={tr('Dokumentsprache / Document language', 'Document language / Dokumentsprache')} help="document-language" labelId={`${labelIds}-locale`}>
+          <select aria-labelledby={`${labelIds}-locale`} value={settings.locale} onChange={(e) => onChange(withLocale(settings, e.target.value))}>
             {LOCALES.map((l) => (
               <option key={l.value} value={l.value}>
                 {l.label}
@@ -387,6 +400,7 @@ export function SettingsForm({ settings, onChange, forInvoice = true, pricedItem
           label={tr('Fußzeile', 'Footer')}
           value={settings.footerMode}
           onChange={(v) => set('footerMode', v as FooterMode)}
+          help="legal-details"
           options={[
             { value: 'free', label: tr('Freier Text', 'Free text') },
             { value: 'structured', label: tr('Strukturiert', 'Structured') },
@@ -422,8 +436,10 @@ export function SettingsForm({ settings, onChange, forInvoice = true, pricedItem
             <Field
               label={tr('Profil', 'Profile')}
               hint={tr('Im Zweifel „ZUGFeRD“. „XRechnung“ nur, wenn Ihr Kunde eine Behörde ist.', 'If in doubt choose “ZUGFeRD”. Choose “XRechnung” only if your customer is a public authority.')}
+              help="einvoice-profile"
+              labelId={`${labelIds}-profile`}
             >
-              <select value={settings.einvoiceProfile} onChange={(e) => set('einvoiceProfile', e.target.value)}>
+              <select aria-labelledby={`${labelIds}-profile`} value={settings.einvoiceProfile} onChange={(e) => set('einvoiceProfile', e.target.value)}>
                 {EINVOICE_PROFILES.map((p) => (
                   <option key={p.value} value={p.value}>
                     {p.label}

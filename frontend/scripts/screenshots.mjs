@@ -22,6 +22,10 @@ const publicPages = [
   ['/agb.html', 'agb'],
   ['/widerruf.html', 'widerruf'],
   ['/api/', 'api'],
+  ['/handbuch/', 'handbuch'],
+  ['/handbuch/umsatzsteuer/', 'handbuch-umsatzsteuer'],
+  ['/en/manual/', 'manual'],
+  ['/en/manual/vat/', 'manual-vat'],
 ]
 
 const stampImage =
@@ -212,6 +216,11 @@ try {
             await page.locator('.header-overflow > summary').click()
             const languageWidth = await page.locator('.header-overflow-menu .language-selector').evaluate((element) => element.getBoundingClientRect().width)
             if (languageWidth > 160) throw new Error(`Language selector is too wide at ${width}px: ${languageWidth}px`)
+            // "Hilfe und Anleitungen" opens the user manual in the UI language, in the same tab
+            const help = await page.locator('.header-overflow-menu a.help-link').evaluate((link) => ({ href: link.getAttribute('href'), target: link.getAttribute('target') }))
+            const manual = language === 'en' ? '/en/manual/' : '/handbuch/'
+            if (help.href !== manual || help.target) throw new Error(`Help link at ${language}: ${JSON.stringify(help)}`)
+            await page.screenshot({ path: resolve(output, `${language}-${theme}-${width}-menu.png`) })
             await page.locator('.header-overflow > summary').click()
           }
           await page.screenshot({ path: resolve(output, `${language}-${theme}-${width}-${routeName}.png`), fullPage: true })
@@ -250,7 +259,7 @@ try {
     if (theme !== 'dark') throw new Error(`${name} did not honor the saved dark theme override`)
   }
   await overrideContext.close()
-  console.log(`Saved ${2 * 2 * widths.length * routes.length + 2 * widths.length * publicPages.length} screenshots to ${output}`)
+  console.log(`Saved ${2 * 2 * widths.length * (routes.length + 1) + 2 * widths.length * publicPages.length} screenshots to ${output}`)
 } catch (error) {
   if (String(error).includes('Executable doesn’t exist') || String(error).includes('Executable doesn\'t exist')) {
     console.error('Chromium is not installed. Run `npx playwright install chromium` from frontend/.')

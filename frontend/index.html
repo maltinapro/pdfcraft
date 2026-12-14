@@ -76,6 +76,14 @@
           },
           {
             "@type": "Question",
+            "name": "Wie weise ich die Umsatzsteuer richtig aus?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Das hängt von dir und von der Leistung ab: 19 % oder 7 %, Kleinunternehmer nach § 19 UStG, steuerfrei, Reverse Charge oder eine Lieferung ins Ausland. Das Handbuch erklärt jeden Fall in einfacher Sprache, mit dem Gesetzestext und einem Rechenbeispiel. Es ersetzt keine Steuerberatung."
+            }
+          },
+          {
+            "@type": "Question",
             "name": "Ist das Layout nach DIN 5008?",
             "acceptedAnswer": {
               "@type": "Answer",
@@ -263,14 +271,22 @@
           <details>
             <summary>Brauche ich ein Konto?</summary>
             <p>Nein. Deine Eingaben bleiben in deinem Browser. Der Server verarbeitet sie nur, um das PDF zu erzeugen, und speichert sie nicht. Lade regelmäßig eine Sicherungsdatei unter „Daten &amp; Sicherung“ herunter.</p>
+            <p>Mehr dazu im Handbuch: <a href="/handbuch/sicherung-aufbewahrung/">Sicherung und Aufbewahrung</a>.</p>
           </details>
           <details>
             <summary>Ist die Nutzung kostenlos?</summary>
             <p>Du kannst die Demo kostenlos ausprobieren; die PDFs tragen dann das Wasserzeichen „Entwurf“. Für Dokumente ohne Wasserzeichen brauchst du ein gekauftes Token, das freigeschaltet wird, sobald der Service in den produktiven Betrieb geht.</p>
+            <p>Mehr dazu im Handbuch: <a href="/handbuch/zugang/">Kostenlose Version und gekaufter Zugang</a>.</p>
           </details>
           <details>
             <summary>Was steckt in einer ZUGFeRD- oder XRechnung-PDF?</summary>
             <p>Ein PDF/A-3 mit eingebettetem XML nach EN 16931 (ZUGFeRD/Factur-X) oder XRechnung. Das PDF liest ein Mensch, das XML liest eine Software. Das eingebettete XML wird beim Entwickeln mit dem Mustang-Validator geprüft.</p>
+            <p>Mehr dazu im Handbuch: <a href="/handbuch/e-rechnung/">E-Rechnung</a>.</p>
+          </details>
+          <details>
+            <summary>Wie weise ich die Umsatzsteuer richtig aus?</summary>
+            <p>Das hängt von dir und von der Leistung ab: 19 % oder 7 %, Kleinunternehmer nach § 19 UStG, steuerfrei, Reverse Charge oder eine Lieferung ins Ausland. Das Handbuch erklärt jeden Fall in einfacher Sprache, mit dem Gesetzestext und einem Rechenbeispiel. Es ersetzt keine Steuerberatung.</p>
+            <p>Mehr dazu im Handbuch: <a href="/handbuch/umsatzsteuer/">Umsatzsteuer</a>.</p>
           </details>
           <details>
             <summary>Ist das Layout nach DIN 5008?</summary>
@@ -285,6 +301,7 @@
       <section>
         <h2>Anleitungen</h2>
         <ul>
+          <li><a href="/handbuch/">Handbuch</a> – die App Schritt für Schritt, dazu Umsatzsteuer, E-Rechnung und Aufbewahrung in einfacher Sprache.</li>
           <li><a href="/zugferd-rechnung-erstellen/">ZUGFeRD-Rechnung online erstellen</a> – PDF mit eingebetteter E-Rechnung, kostenlos testen.</li>
           <li><a href="/xrechnung-generator/">XRechnung für Kleinunternehmer und Freelancer</a> – Rechnungen an Behörden mit Leitweg-ID.</li>
           <li><a href="/stornorechnung-gutschrift-e-rechnung/">Stornorechnung und Gutschrift als E-Rechnung</a> – mit Bezug zur Originalrechnung (TypeCode 381).</li>
@@ -297,6 +314,13 @@
         <h2>Neuigkeiten</h2>
         <p>Aktuelle Version: <strong>__APP_VERSION__</strong></p>
         <ul class="news">
+          <li>
+            <strong>Handbuch</strong>: Das neue <a href="/handbuch/">Handbuch</a> (auch auf
+            <a href="/en/manual/">Englisch</a>) erklärt die App Schritt für Schritt – und dazu Umsatzsteuer,
+            Kleinunternehmer, Reverse Charge, E-Rechnung und Aufbewahrung in einfacher Sprache, mit Gesetzestext und
+            Rechenbeispielen. Im Editor führt ein „?“ neben vielen Feldern direkt zum passenden Abschnitt. Die
+            Steuerkapitel sind noch nicht von einer Steuerberatung geprüft.
+          </li>
           <li>
             <strong>Belege als Vorlage</strong>: Ein Klick auf einen Beleg unter „Belege“ öffnet ihn mit dem PDF, wie es
             ausgestellt wurde (samt Briefmarke). „Als Vorlage verwenden“ übernimmt Empfänger, Positionen und Texte in einen

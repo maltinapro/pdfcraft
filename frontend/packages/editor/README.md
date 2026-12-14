@@ -101,6 +101,7 @@ interface EditorAdapter {
   postage?: PostageAdapter
   extractXml?(pdf: Blob, fileName: string): Promise<string | null>
   reportError?(kind: 'preview_render' | 'pdf_worker'): void
+  helpHref?(topic: HelpTopic): string | null
 }
 ```
 
@@ -112,6 +113,7 @@ interface EditorAdapter {
 | `postage` | Internetmarke: `loadProducts()` (`'disabled'` hides the section), optional `forgetProducts()`, `buyStamp(product, username, password)`, `recoverStamp(shopOrderId, product, username, password)`, each resolving to a `Purchase` (`{ stamp, walletBalanceCents }`). | Section hidden. |
 | `extractXml` | Returns the e-invoice XML attached to the rendered PDF (or `null`). | "ZUGFeRD XML" button hidden. |
 | `reportError` | Counts front-end failures. Only the kind is passed, never a message or document data. | Nothing is reported. |
+| `helpHref` | URL of the manual section for a help topic in the current UI language (`null` = no section). A "?" link after the field label opens it in a new tab. | No help icons. |
 
 `customers` and `articles` are `EntrySource`s, so they can be backed by browser storage or a server:
 
@@ -128,15 +130,26 @@ interface EntrySource<Entry, Saved> {
 plus `id`) for articles. `save` receives a `Recipient` or `Pick<Article, 'description' | 'unit' | 'price' | 'taxRate'>`.
 
 PDFCraft's own adapter is `frontend/src/lib/editorAdapter.ts`: `render` calls `/v1/invoices` or `/v1/documents`,
-customers/articles live in the browser's master data, XML is read with the viewer's extractor.
+customers/articles live in the browser's master data, XML is read with the viewer's extractor, `helpHref` maps a
+topic to the digitalrechnung.jetzt manual (`/handbuch/…` or `/en/manual/…`).
+
+### Help links
+
+`HELP_TOPICS` (`src/lib/help.ts`) lists the topic ids, for example `small-business`, `reverse-charge`,
+`invoice-number` or `leitweg-id`; `HelpTopic` is their union type. Fields take an optional `help` prop
+(`<TextField label="IBAN" help="bank-details" … />`, also `Field`, `SelectField`, `SearchSelectField`,
+`TextAreaField`); when the adapter returns a URL, a 16 px "?" link (`HelpLink`, `aria-label` "Help on “IBAN” (new
+tab)") follows the label text and the input keeps the bare label as its accessible name (`aria-labelledby`). A raw
+`Field` that wraps its own control passes `labelId` and sets `aria-labelledby={labelId}` on the control. The topic ids
+are the anchors of the manual, identical in both languages, so a host can map them to its own help pages.
 
 ## Other exports
 
 The barrel also exports the document model and helpers a host needs around the editor: types and defaults
 (`Settings`, `Invoice`, `Doc`, `DEFAULT_SETTINGS`, `defaultInvoice`, `defaultDoc`, `DOC_SPECS`, `ZONES`, …), parsing of
 stored data (`parse*`), validation (`validateInvoice`, `requiredIssues`), `ValidationError`/`ApiError`,
-`friendlyError` and the translation of backend error codes, formatting, `downloadBlob` and the form fields
-`Field`/`TextField`/`SelectField`/`TextAreaField`. Since 0.2.0 `Dialog`, `SegmentedButton` and the icons (`AppIcon`,
+`friendlyError` and the translation of backend error codes, formatting, `downloadBlob`, the form fields
+`Field`/`TextField`/`SelectField`/`TextAreaField` and the help links (`HELP_TOPICS`, `HelpTopic`, `HelpLink`). Since 0.2.0 `Dialog`, `SegmentedButton` and the icons (`AppIcon`,
 `DocIcon`, `StatusIcon`) are no longer re-exported: import them from `@maltinapro/pdfcraft-design`.
 
 ## Development and tests

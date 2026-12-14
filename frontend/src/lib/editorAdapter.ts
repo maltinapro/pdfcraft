@@ -2,6 +2,7 @@ import type { Contact, Doc, EditorAdapter, Invoice, RenderRequest, SaveResult } 
 import { requestDocument, requestPdf } from './api'
 import { reportClientError } from './clientErrors'
 import { extractEInvoice } from './einvoice/extract'
+import { helpHref } from './manual'
 import { getMasterData, saveArticleFromItem, saveRecipient, setMasterData, subscribeMasterData } from './masterData'
 import { postageAdapter } from './postage'
 import { routeHref } from './router'
@@ -36,4 +37,5 @@ export const editorAdapter: EditorAdapter = {
     }
   },
   reportError: reportClientError,
+  helpHref,
 }
