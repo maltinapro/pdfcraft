@@ -152,12 +152,16 @@ function walk(tokens, visit, parents = []) {
 
 const plainText = (html) => html.replace(/<[^>]+>/g, '').trim()
 
+// Keeps "§ 19", "19 %" and "1.000 €" on one line (non-breaking space)
+const keepTogether = (text) => text.replace(/(§§?) (?=\d)/g, '$1\u00a0').replace(/(\d) (?=[%€])/g, '$1\u00a0')
+
 function lexPage(marked, page, errors) {
   const tokens = marked.lexer(page.body)
   const headings = []
   let parentId = `${page.slug}-part`
   const h4Count = new Map()
   walk(tokens, (token, parents) => {
+    if (token.type === 'text' && !token.tokens?.length) token.text = keepTogether(token.text)
     if (token.type === 'html') {
       const html = token.text.trim()
       const inBlockquote = parents.some((parent) => parent.type === 'blockquote')
@@ -195,7 +199,7 @@ function lexPage(marked, page, errors) {
     }
     token.id = id
     parentId = id
-    headings.push({ id, depth: token.depth, html: marked.parseInline(token.text) })
+    headings.push({ id, depth: token.depth, html: marked.parseInline(keepTogether(token.text)) })
   })
   return { tokens, headings }
 }
@@ -339,7 +343,7 @@ function shell(page, content, ctx) {
         <ol>
 ${pages[page.lang]
   .filter((chapter) => chapter.slug !== 'index')
-  .map((chapter) => `          <li><a href="${pagePath(page.lang, chapter.slug)}">${escapeHtml(chapter.title)}</a><span>${escapeHtml(chapter.description)}</span></li>`)
+  .map((chapter) => `          <li><a href="${pagePath(page.lang, chapter.slug)}">${escapeHtml(chapter.title)}</a><span>${escapeHtml(keepTogether(chapter.description))}</span></li>`)
   .join('\n')}
         </ol>
       </section>`
@@ -398,7 +402,7 @@ ${pages[page.lang]
       </nav>` : ''}
       <main class="page-main manual-main" id="main">
         <nav class="manual-breadcrumb" aria-label="${t.breadcrumb}"><ol>${breadcrumb}</ol></nav>
-        <h1>${escapeHtml(page.title)}</h1>
+        <h1>${escapeHtml(keepTogether(page.title))}</h1>
         <p class="manual-meta">
           <span>${t.updated}: <time datetime="${page.updated}">${formatDate(page.lang, page.updated)}</time></span>
           <a href="${pagePath(other, counterpart.slug)}" hreflang="${other}" lang="${other}">${t.otherLanguage}</a>

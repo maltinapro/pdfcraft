@@ -131,6 +131,8 @@ describe('build-manual', () => {
     expect(Object.keys(helpTopics)).toHaveLength(28)
     for (const [topic, urls] of Object.entries(helpTopics)) expect(urls).toEqual(topics[topic])
     for (const entry of pages) expect(entry.html).not.toMatch(/PDFCraft/)
+    // "§ 19" and "19 %" never break across lines
+    for (const entry of pages) expect(entry.html.split('<body>')[1]).not.toMatch(/§ \d|\d [%€]/)
     const sitemap = readFileSync(new URL('../public/sitemap.xml', import.meta.url), 'utf8')
     for (const entry of pages) expect(sitemap, entry.path).toContain(`<loc>https://digitalrechnung.jetzt${entry.path}</loc>`)
   })
