@@ -15,13 +15,14 @@ interface Props {
   onFollowUp: (entry: ArchiveEntry, target: DocKind) => void
   onRerender: (entry: ArchiveEntry) => void
   onAttachStamp: (entry: ArchiveEntry, file: File) => void
+  onUseTemplate: (entry: ArchiveEntry) => void
   onBulk: (kind: DocKind, entries: ArchiveEntry[]) => Promise<void>
   onDeleteEntries: (ids: string[]) => void
   unsaved: number
 }
 
 /** All issued documents: search, filter chips, row menu (re-create, follow-ups, remove) and a selection mode for ZIP / remove. */
-export function DocumentsPage({ notice, onDismissNotice, archive, statuses, onFollowUp, onRerender, onAttachStamp, onBulk, onDeleteEntries, unsaved }: Props) {
+export function DocumentsPage({ notice, onDismissNotice, archive, statuses, onFollowUp, onRerender, onAttachStamp, onUseTemplate, onBulk, onDeleteEntries, unsaved }: Props) {
   useLang()
   const [filter, setFilter] = useState<ArchiveFilter>(NO_FILTER)
   const [selecting, setSelecting] = useState(false)
@@ -150,6 +151,7 @@ export function DocumentsPage({ notice, onDismissNotice, archive, statuses, onFo
                 onFollowUp={onFollowUp}
                 onRerender={onRerender}
                 onAttachStamp={onAttachStamp}
+                onUseTemplate={onUseTemplate}
                 onDelete={removeOne}
                 selecting={selecting}
                 selected={selected}

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { AppIcon, Banner, Button, Card, DocIcon, EmptyState, SegmentedButton, StatusIcon } from './index'
+import { AppIcon, Banner, Button, Card, DocIcon, EmptyState, SegmentedButton, Snackbar, StatusIcon } from './index'
 
 describe('components', () => {
   it('render the ui classes the stylesheet defines', () => {
@@ -21,6 +21,11 @@ describe('components', () => {
       <SegmentedButton label="L" value="b" options={[{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }]} onChange={() => {}} />,
     )
     expect(html).toMatch(/aria-pressed="false"[^>]*>A<.*aria-pressed="true"[^>]*>B</)
+  })
+
+  it('renders the snackbar only while it is open', () => {
+    expect(renderToStaticMarkup(<Snackbar open onClose={() => {}}>Saved</Snackbar>)).toContain('role="status"')
+    expect(renderToStaticMarkup(<Snackbar open={false} onClose={() => {}}>Saved</Snackbar>)).toBe('')
   })
 
   it('draw decorative icons', () => {

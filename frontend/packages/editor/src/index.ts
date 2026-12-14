@@ -4,6 +4,7 @@ import './base.css'
 // Editor and its adapter
 export { PaperEditor } from './components/PaperEditorLazy'
 export type { PaperEditorProps } from './components/PaperEditor'
+export { PdfPreview } from './components/PdfPreviewLazy'
 export * from './adapter'
 export { useAutosave, type SaveState } from './lib/saveState'
 

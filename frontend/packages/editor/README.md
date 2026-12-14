@@ -61,6 +61,9 @@ export function InvoiceEditor() {
 
 `PaperEditor` is loaded lazily (its own chunk), so importing the package stays cheap.
 
+`PdfPreview` (`<PdfPreview blob={pdf} />`, also lazy) shows a rendered PDF read-only: all pages, fit to the width, no
+zone overlay. A failed render is reported to the `reportError` of an enclosing `EditorProvider`.
+
 ### Host requirements
 
 * **Design tokens and base layout.** The editor is styled with the CSS custom properties of PDFCraft's design guide

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import { tr } from '@maltinapro/pdfcraft-editor'
 import { AppIcon } from '@maltinapro/pdfcraft-design'
 import { routeHref } from '../lib/router'
@@ -13,14 +13,20 @@ interface Props {
   children?: ReactNode
   /** Editor mode: slim bar without the main navigation. */
   editor?: boolean
+  /** Back link of a detail page (replaces the default back link of the editor routes). */
+  back?: { href: string; label: string; onClick?: (event: MouseEvent<HTMLAnchorElement>) => void }
 }
 
 const EDITOR_ROUTES = ['invoice', 'credit-note', 'offer', 'order', 'delivery-note', 'letter', 'sender']
 
-export function AppHeader({ title, route = '', unsaved = 0, children, editor = false }: Props) {
+export function AppHeader({ title, route = '', unsaved = 0, children, editor = false, back }: Props) {
   return (
     <header className={`app-header${editor ? ' app-header-editor' : ''}`}>
-      {EDITOR_ROUTES.includes(route) && (
+      {back ? (
+        <a className="back-link" href={back.href} onClick={back.onClick} aria-label={back.label} title={back.label}>
+          <AppIcon name="back" />
+        </a>
+      ) : EDITOR_ROUTES.includes(route) && (
         <a className="back-link" href={routeHref('')} aria-label={tr('Zurück zu Start', 'Back to Home')} title={tr('Zurück zu Start', 'Back to Home')}>
           <AppIcon name="back" />
         </a>

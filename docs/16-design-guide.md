@@ -210,6 +210,7 @@ All components live in the package `@maltinapro/pdfcraft-design` (`frontend/pack
 
 - **Start (dashboard):** "What would you like to create?" with *Invoice* as a large primary card and the five other types as a compact grid (2 columns on compact, short labels, one-line description on expanded only). "Getting started" is a checklist (company details · first document · first backup) that disappears when done. Recent documents below (3 entries, link to *Belege*). The e-invoice viewer moves to *Mehr* and keeps a small link card on Start.
 - **Belege, Kunden, Data & backup, Buy, Viewer:** same shell, lists as M3 list items with an overflow menu for row actions, filter chips, search field in the top bar on compact.
+- **Belege detail view** (`#/documents/<id>`): a click on a row (a real link; long press still starts the selection mode) opens a read-only view of the issued document: the PDF rendered from the snapshot (with the printed stamp), facts, a stamp card and the actions. "Use as template" copies recipient, items and texts into the draft of the same type with the next free number and today's date, never the stamp, and offers "Undo" in a snackbar; it is not offered for credit notes (they are created with "Cancel"). Issued documents themselves stay final.
 - **Landing and static pages** (`index.html`, SEO pages, legal pages, `/api/`): same tokens and type scale; all static pages share one header (partial `site-header.html`, styles in `src/site.css`) that collapses to logo + "Open app" + menu below 1100 px and never wraps; Swagger UI on `/api/` is themed with tokens and loaded lazily. The hero may show the zone concept (animated A4 sheet, CSS/SVG only, no JS framework, respects reduced motion). Pages stay static, fast (Lighthouse performance and accessibility ≥ 95) and without external requests.
 
 ## 7. Content and language
@@ -387,6 +388,7 @@ Use exactly these words in labels, titles, breadcrumbs, buttons and docs. One co
 | PDF download | PDF erstellen | Create PDF | Herunterladen, Download, Speichern |
 | purchased token | Zugang kaufen | Buy access | Token kaufen (the word "Token" stays in technical texts) |
 | follow-up action | „Rechnung aus diesem Angebot“ | "Invoice from this offer" | bare type names |
+| issued document as a new draft | Als Vorlage verwenden | Use as template | Duplizieren, Kopieren, Laden |
 
 ### 12.2 Device test matrix
 
