@@ -150,7 +150,8 @@ function walk(tokens, visit, parents = []) {
   }
 }
 
-const plainText = (html) => html.replace(/<[^>]+>/g, '').trim()
+// Text of rendered inline HTML (marked escapes literal < and >, so any left over belong to tags and are dropped)
+const plainText = (html) => html.replace(/<[^>]*>/g, '').replace(/[<>]/g, '').trim()
 
 // Keeps "§ 19", "19 %" and "1.000 €" on one line (non-breaking space)
 const keepTogether = (text) => text.replace(/(§§?) (?=\d)/g, '$1\u00a0').replace(/(\d) (?=[%€])/g, '$1\u00a0')
