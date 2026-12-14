@@ -99,6 +99,8 @@
 .doc-row-check { display: grid; flex: none; width: 48px; height: 48px; margin: -4px; place-items: center; }
 .doc-row-check input { width: 24px; height: 24px; accent-color: var(--color-primary); }
 .doc-row-main { display: grid; flex: 1; min-width: 0; gap: 2px; color: inherit; text-align: left; }
+a.doc-row-main { align-content: center; align-self: stretch; min-height: 48px; text-decoration: none; -webkit-touch-callout: none; }
+a.doc-row-main:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; border-radius: var(--radius-s); }
 button.doc-row-main { padding: 0; border: 0; background: transparent; font: inherit; cursor: pointer; }
 .doc-row-title { overflow: hidden; font-size: var(--type-body); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .doc-row-sub { overflow: hidden; color: var(--color-on-surface-variant); font-size: var(--type-body-m); text-overflow: ellipsis; white-space: nowrap; }
@@ -173,4 +175,20 @@ button.doc-row-main { padding: 0; border: 0; background: transparent; font: inhe
 
 @media (max-width: 839px) {
   :root[data-nav-hidden] .selection-bar { bottom: calc(env(safe-area-inset-bottom) + var(--space-2)); }
+}
+
+/* Detail view of an issued document: facts + actions beside the PDF from 840 px, facts first below */
+.doc-detail { display: grid; gap: var(--space-3); }
+.doc-detail-side { display: grid; min-width: 0; align-content: start; gap: var(--space-3); }
+.doc-detail-preview { position: relative; min-width: 0; min-height: 320px; border-radius: var(--radius-m); background: var(--color-surface-container); overflow: hidden; }
+.doc-facts { display: grid; margin: var(--space-2) 0; gap: var(--space-2); }
+.doc-facts > div { display: grid; grid-template-columns: minmax(7rem, 35%) minmax(0, 1fr); gap: var(--space-2); }
+.doc-facts dt { color: var(--color-on-surface-variant); font-size: var(--type-body-m); }
+.doc-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.doc-stamp-image { display: block; max-width: 100%; max-height: 160px; margin-bottom: var(--space-2); border: 1px solid var(--color-outline-variant); border-radius: var(--radius-s); background: #fff; object-fit: contain; }
+.doc-stamp-note { margin: 0; color: var(--color-on-surface-variant); font-size: var(--type-body-m); }
+@media (min-width: 840px) {
+  .doc-detail { grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); grid-template-areas: "preview side"; align-items: start; }
+  .doc-detail-side { grid-area: side; }
+  .doc-detail-preview { grid-area: preview; }
 }

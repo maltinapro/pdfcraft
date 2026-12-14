@@ -14,6 +14,7 @@ import {
   newItem,
   type Settings,
   type StampInfo,
+  todayIso,
   tr,
 } from '@maltinapro/pdfcraft-editor'
 
@@ -126,10 +127,29 @@ export function documentWithStamp(entry: ArchiveEntry): Invoice | Doc {
   return { ...source, postage }
 }
 
+const TRAILING_DIGITS = /^(.*?)(\d+)$/
+
 /** `2026-007` -> `2026-008`; numbers without trailing digits stay unchanged. */
 export function incrementNumber(number: string): string {
-  const m = /^(.*?)(\d+)$/.exec(number)
+  const m = TRAILING_DIGITS.exec(number)
   return m ? m[1] + String(Number(m[2]) + 1).padStart(m[2].length, '0') : number
+}
+
+/**
+ * Next free number of a series: `draftNumber` when it is higher than everything issued with the same
+ * prefix for this type, otherwise the highest issued number + 1 (same digit width). Numbers without
+ * trailing digits stay unchanged.
+ */
+export function nextFreeNumber(entries: ArchiveEntry[], kind: DocKind, draftNumber: string): string {
+  const draft = TRAILING_DIGITS.exec(draftNumber)
+  if (!draft) return draftNumber
+  const [, prefix, digits] = draft
+  let highest = -1
+  for (const entry of entries) {
+    const m = entry.kind === kind ? TRAILING_DIGITS.exec(entry.number) : null
+    if (m && m[1] === prefix) highest = Math.max(highest, Number(m[2]))
+  }
+  return Number(digits) > highest ? draftNumber : prefix + String(highest + 1).padStart(digits.length, '0')
 }
 
 /** Warning when `number` was already issued for this document type (numbers must be unique). */
@@ -176,6 +196,37 @@ export function followUpDraft(
   if (target === 'order' && entry.kind === 'offer') next.reference = entry.number
   return next
 }
+
+/** Draft of the same type, copied from an issued document: new number, today's date, no stamp of the template. */
+export function templateDraft(entry: ArchiveEntry, current: Invoice | Doc, archive: ArchiveEntry[]): Invoice | Doc {
+  const source = entry.invoice ?? entry.doc!
+  const common = {
+    number: nextFreeNumber(archive, entry.kind, current.number),
+    date: todayIso(),
+    recipient: structuredClone(source.recipient),
+    items: freshItems('items' in source ? source.items : []),
+  }
+  if (entry.kind === 'invoice') {
+    return { ...(current as Invoice), ...common, serviceDate: '', serviceDateFrom: '', serviceDateTo: '', dueDate: '' }
+  }
+  const doc = source as Doc
+  return {
+    ...(current as Doc),
+    ...common,
+    intro: doc.intro ?? '',
+    closing: doc.closing ?? '',
+    subject: doc.subject ?? '',
+    body: doc.body ?? '',
+    reference: '',
+    referenceDate: '',
+    validUntil: '',
+    deliveryDate: '',
+    reason: '',
+  }
+}
+
+/** Credit notes cancel one specific invoice: they are created with "Stornieren", not from a template. */
+export const canUseAsTemplate = (entry: ArchiveEntry): boolean => entry.kind !== 'credit-note'
 
 export type { DocDataKind }
 

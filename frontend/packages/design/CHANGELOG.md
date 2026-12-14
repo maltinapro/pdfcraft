@@ -6,6 +6,11 @@ at least a minor version).
 
 ## Unreleased
 
+### Changed
+
+- `Snackbar` stays open while the pointer is over it or focus is inside (an "Undo" button must not vanish under the
+  cursor or keyboard focus) and lays out its message and an optional action in a wrapping row.
+
 ### Added
 
 - `wordmark.css` (`.wordmark`, `.wordmark-dot`) and the tokens `--color-wordmark` (navy, on-surface in dark) and

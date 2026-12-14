@@ -9,7 +9,7 @@ const option = (name, fallback) => {
 }
 const output = resolve(option('--out', '/tmp/pdfcraft-screenshots'))
 const widths = [320, 390, 768, 1440]
-const routes = ['', 'invoice', 'credit-note', 'offer', 'order', 'delivery-note', 'letter', 'sender', 'documents', 'contacts', 'articles', 'more', 'viewer', 'data', 'buy']
+const routes = ['', 'invoice', 'credit-note', 'offer', 'order', 'delivery-note', 'letter', 'sender', 'documents', 'contacts', 'articles', 'more', 'viewer', 'data', 'buy', 'documents/screenshot-letter', 'documents/unknown']
 const publicPages = [
   ['/', 'landing'],
   ['/zugferd-rechnung-erstellen/', 'zugferd'],
@@ -23,6 +23,9 @@ const publicPages = [
   ['/widerruf.html', 'widerruf'],
   ['/api/', 'api'],
 ]
+
+const stampImage =
+  'iVBORw0KGgoAAAANSUhEUgAAAJQAAABQCAIAAABwJ8shAAAA50lEQVR42u3asRHDIBBFwatBNagJlaJA/edqAFUAQ4BgjlnPpX7B38w4zuN2SS9MAM8txXufq3al49P4us7YDjx4RoenAw+eseDpwNOBtz2eQbN04MEzOjwdePCMBU8Hng48eEaHpwMPnh+mvSoYHZ4OPHjGgqcDTwcePKPD04EHD152PIN6VTA6PB148IwOTweeDjx4RoenAw+esfxvU8ergg48eEaHpwMPHjx4RoenAw+eseDpzMEzqFcFo8PTgQfP6PB04OnAg2d0eDrw4BnL/zZ1vCrowINndHg6P+C5dAcPnltxH7OysiatHul+AAAAAElFTkSuQmCC'
 
 const archive = [
   {
@@ -54,6 +57,22 @@ const archive = [
       recipient: { name: 'Beispielkunde GmbH', address: 'Beispielstraße 1', city: '10115 Berlin' },
       items: [{ description: 'Konzept', quantity: 1, unit: 'h', price: 100, taxRate: 19 }],
     },
+  },
+  {
+    id: 'screenshot-letter',
+    kind: 'letter',
+    number: 'BR-2026-001',
+    date: '2026-11-03',
+    recipient: 'Beispielkunde GmbH',
+    total: null,
+    issuedAt: '2026-11-03T10:00:00.000Z',
+    doc: {
+      number: 'BR-2026-001',
+      date: '2026-11-03',
+      recipient: { name: 'Beispielkunde GmbH', address: 'Beispielstraße 1', city: '10115 Berlin' },
+      items: [],
+    },
+    stamp: { voucherId: 'A0123456789', productName: 'Kompaktbrief', priceCents: 180, base64: stampImage },
   },
 ]
 
@@ -144,9 +163,16 @@ try {
         )
         const page = await context.newPage()
         for (const route of routes) {
-          const routeName = route || 'start'
+          const routeName = route.replace('/', '-') || 'start'
           await page.goto(`${baseUrl}/app/?capture=${language}-${theme}-${width}-${routeName}#/${route}`, { waitUntil: 'networkidle' })
           await page.locator('.app-header').waitFor()
+          if (route === 'documents/screenshot-letter') {
+            // The issued PDF is rendered from the snapshot and the stamp card shows the stored image
+            await page.locator('.doc-detail-preview canvas').first().waitFor()
+            const stampLoaded = await page.locator('.doc-stamp-image').evaluate((image) => image.complete && image.naturalWidth > 0)
+            if (!stampLoaded) throw new Error(`Stamp image missing on the detail page at ${language}/${theme}/${width}`)
+          }
+          if (route === 'documents/unknown') await page.locator('.ui-empty').waitFor()
           await page.waitForTimeout(100)
           const layout = await page.evaluate(() => {
             const header = document.querySelector('.app-header')

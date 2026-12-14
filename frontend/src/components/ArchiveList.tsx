@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { type DocKind, docSpec, FOLLOW_UPS, tr, uiLocale, useLang } from '@maltinapro/pdfcraft-editor'
 import { DocIcon, Chip, Menu, MenuItem } from '@maltinapro/pdfcraft-design'
-import type { ArchiveEntry } from '../lib/archive'
+import { canUseAsTemplate, type ArchiveEntry } from '../lib/archive'
 import type { EntryStatus } from '../lib/archiveFilter'
+import { routeHref } from '../lib/router'
 
 const LONG_PRESS_MS = 500
 
@@ -16,6 +17,8 @@ interface Props {
   /** Saves a stamp PNG (bought elsewhere) with an issued document. */
   onAttachStamp?: (entry: ArchiveEntry, file: File) => void
   onDelete?: (entry: ArchiveEntry) => void
+  /** Copies an issued document into a new draft of the same type (not offered for credit notes). */
+  onUseTemplate?: (entry: ArchiveEntry) => void
   /** Selection mode (full list only): rows show a checkbox, a tap toggles. */
   selecting?: boolean
   selected?: string[]
@@ -25,7 +28,7 @@ interface Props {
 }
 
 /** Issued documents as an M3 list: type icon, number, recipient · date, amount, status and an overflow menu. */
-export function ArchiveList({ entries, statuses, onFollowUp, onRerender, onAttachStamp, onDelete, selecting = false, selected = [], onToggle, onLongPress }: Props) {
+export function ArchiveList({ entries, statuses, onFollowUp, onRerender, onAttachStamp, onDelete, onUseTemplate, selecting = false, selected = [], onToggle, onLongPress }: Props) {
   useLang()
   const timer = useRef<number | null>(null)
   const suppressClick = useRef(false)
@@ -84,24 +87,40 @@ export function ArchiveList({ entries, statuses, onFollowUp, onRerender, onAttac
             ) : (
               <span className="doc-row-lead" aria-hidden="true"><DocIcon kind={e.kind} size={22} /></span>
             )}
-            <div
-              className="doc-row-main"
-              role="presentation"
-              onPointerDown={() => startPress(e.id)}
-              onPointerUp={cancelPress}
-              onPointerLeave={cancelPress}
-              onPointerCancel={cancelPress}
-              onContextMenu={(ev) => { if (onLongPress) ev.preventDefault() }}
-              onClick={() => {
-                if (suppressClick.current) {
-                  suppressClick.current = false
-                  return
-                }
-                if (selecting) onToggle?.(e.id)
-              }}
-            >
-              {body}
-            </div>
+            {selecting ? (
+              <div
+                className="doc-row-main"
+                role="presentation"
+                onClick={() => {
+                  if (suppressClick.current) {
+                    suppressClick.current = false
+                    return
+                  }
+                  onToggle?.(e.id)
+                }}
+              >
+                {body}
+              </div>
+            ) : (
+              <a
+                className="doc-row-main"
+                href={routeHref(`documents/${e.id}`)}
+                onPointerDown={() => startPress(e.id)}
+                onPointerUp={cancelPress}
+                onPointerLeave={cancelPress}
+                onPointerCancel={cancelPress}
+                onContextMenu={(ev) => { if (onLongPress) ev.preventDefault() }}
+                onDragStart={(ev) => { if (onLongPress) ev.preventDefault() }}
+                onClick={(ev) => {
+                  if (suppressClick.current) {
+                    suppressClick.current = false
+                    ev.preventDefault()
+                  }
+                }}
+              >
+                {body}
+              </a>
+            )}
             <div className="doc-row-end">
               {e.total !== null && <span className="doc-row-amount">{money(e.total)}</span>}
               {(status || e.stamp) && (
@@ -117,6 +136,7 @@ export function ArchiveList({ entries, statuses, onFollowUp, onRerender, onAttac
             </div>
             {!selecting && (
               <Menu label={tr(`Aktionen für ${label} ${e.number}`, `Actions for ${label} ${e.number}`)}>
+                {onUseTemplate && canUseAsTemplate(e) && <MenuItem onClick={() => onUseTemplate(e)}>{tr('Als Vorlage verwenden', 'Use as template')}</MenuItem>}
                 {onRerender && <MenuItem onClick={() => onRerender(e)}>{tr('PDF erneut erstellen', 'Create PDF again')}</MenuItem>}
                 {onAttachStamp && (
                   <MenuItem

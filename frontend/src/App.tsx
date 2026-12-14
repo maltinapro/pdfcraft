@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Button, Snackbar } from '@maltinapro/pdfcraft-design'
 import { AppHeader } from './components/AppHeader'
 import { Dashboard } from './components/Dashboard'
 import { FreeVersionHint } from './components/FreeVersionHint'
@@ -32,12 +33,14 @@ import {
   duplicateNumberIssue,
   clearArchive,
   documentWithStamp,
+  canUseAsTemplate,
   followUpDraft,
   incrementNumber,
   loadArchive,
   groupBySettings,
   makeEntry,
   saveArchive,
+  templateDraft,
   type ArchiveEntry,
 } from './lib/archive'
 import { clearLastBackup, exportBackup, loadLastBackup, readBackup, saveLastBackup, unsavedCount } from './lib/backup'
@@ -55,6 +58,7 @@ import './components/pages.css'
 // the shop or the viewer (XML reader, checks, pdf.js on demand).
 const BuyPage = lazy(() => import('./components/BuyPage').then((m) => ({ default: m.BuyPage })))
 const DataPage = lazy(() => import('./components/DataPage').then((m) => ({ default: m.DataPage })))
+const DocumentDetailPage = lazy(() => import('./components/DocumentDetailPage').then((m) => ({ default: m.DocumentDetailPage })))
 const DocumentsPage = lazy(() => import('./components/DocumentsPage').then((m) => ({ default: m.DocumentsPage })))
 const MasterDataPage = lazy(() => import('./components/MasterDataPage').then((m) => ({ default: m.MasterDataPage })))
 const MorePage = lazy(() => import('./components/MorePage').then((m) => ({ default: m.MorePage })))
@@ -64,7 +68,13 @@ const fileStem = (value: string, fallback: string) => value.replace(/[^\w.-]+/g,
 
 handlePaymentReturn()
 
-function AppRoutes() {
+/** Message with an "Undo" action that restores the previous state. */
+interface Toast {
+  message: string
+  restore: () => void
+}
+
+function AppRoutes({ onToast }: { onToast: (toast: Toast) => void }) {
   const lang = useLang() // re-render the whole tree when the UI language changes
   const route = useRoute()
   const purchases = useOffers().enabled
@@ -110,6 +120,34 @@ function AppRoutes() {
       window.location.hash = routeHref(target)
     },
     [],
+  )
+
+  // An issued document becomes the draft of its type: same recipient, items and texts, next free number, today's date.
+  // The old draft is kept for "Undo"; the template's own stamp is never copied (a stamp is valid for one letter only).
+  const applyTemplate = useCallback(
+    (entry: ArchiveEntry) => {
+      if (!canUseAsTemplate(entry)) return
+      const kind = entry.kind as DocDataKind
+      const previous = entry.kind === 'invoice' ? invoice : drafts[kind]
+      const next = templateDraft(entry, previous, archive)
+      if (entry.kind === 'invoice') setInvoice(next as Invoice)
+      else setDrafts((d) => ({ ...d, [kind]: next as Doc }))
+      const label = docSpec(entry.kind)?.label ?? entry.kind
+      const kept = previous.postage ? tr(' Die ungenutzte Briefmarke bleibt erhalten.', ' The unused postage stamp was kept.') : ''
+      onToast({
+        message:
+          tr(
+            `Vorlage aus ${label} ${entry.number} übernommen – neue Nummer ${next.number}, Datum heute.`,
+            `Template from ${label} ${entry.number} loaded – new number ${next.number}, today's date.`,
+          ) + kept,
+        restore: () => {
+          if (entry.kind === 'invoice') setInvoice(previous as Invoice)
+          else setDrafts((d) => ({ ...d, [kind]: previous as Doc }))
+        },
+      })
+      window.location.hash = routeHref(entry.kind)
+    },
+    [invoice, drafts, archive, onToast],
   )
 
   // Renders the PDF of an issued document again from its stored snapshot (sender/design of the issue time, current logo)
@@ -291,6 +329,25 @@ function AppRoutes() {
   const statuses = useMemo(() => entryStatuses(archive), [archive])
   const dismiss = () => setNotice(null)
 
+  if (route.startsWith('documents/')) {
+    return (
+      <DocumentDetailPage
+        id={route.slice('documents/'.length)}
+        archive={archive}
+        statuses={statuses}
+        settings={settings}
+        notice={notice}
+        onDismissNotice={dismiss}
+        unsaved={unsaved}
+        onTemplate={applyTemplate}
+        onFollowUp={followUp}
+        onRerender={(entry) => void rerender(entry)}
+        onAttachStamp={(entry, file) => void attachStamp(entry, file)}
+        onDelete={(entry) => setArchive((a) => a.filter((e) => e.id !== entry.id))}
+      />
+    )
+  }
+
   if (route === 'documents') {
     return (
       <DocumentsPage
@@ -301,6 +358,7 @@ function AppRoutes() {
         onFollowUp={followUp}
         onRerender={(entry) => void rerender(entry)}
         onAttachStamp={(entry, file) => void attachStamp(entry, file)}
+        onUseTemplate={applyTemplate}
         onBulk={bulk}
         onDeleteEntries={(ids) => setArchive((a) => a.filter((e) => !ids.includes(e.id)))}
         unsaved={unsaved}
@@ -368,6 +426,7 @@ function AppRoutes() {
         onFollowUp={followUp}
         onRerender={(entry) => void rerender(entry)}
         onAttachStamp={(entry, file) => void attachStamp(entry, file)}
+        onUseTemplate={applyTemplate}
         unsaved={unsaved}
         companyDone={!hasExampleSender(settings)}
         lastBackup={lastBackup}
@@ -444,9 +503,23 @@ function AppRoutes() {
 }
 
 export default function App() {
+  const [toast, setToast] = useState<Toast | null>(null)
+  const close = useCallback(() => setToast(null), [])
   return (
     <Suspense fallback={null}>
-      <AppRoutes />
+      <AppRoutes onToast={setToast} />
+      <Snackbar open={toast !== null} onClose={close} duration={10000}>
+        <span>{toast?.message}</span>
+        <Button
+          variant="text"
+          onClick={() => {
+            toast?.restore()
+            close()
+          }}
+        >
+          {tr('Rückgängig', 'Undo')}
+        </Button>
+      </Snackbar>
     </Suspense>
   )
 }
