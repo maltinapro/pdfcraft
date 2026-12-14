@@ -11,6 +11,7 @@ interface Props {
 
 export function EditorSplitter({ value, onChange, onDrag }: Props) {
   return (
+    // oxlint-disable jsx-a11y/no-noninteractive-tabindex -- a focusable separator is an interactive window splitter
     <div
       className="editor-splitter"
       role="separator"
@@ -47,5 +48,6 @@ export function EditorSplitter({ value, onChange, onDrag }: Props) {
     >
       <span className="editor-splitter-grip" aria-hidden="true" />
     </div>
+    // oxlint-enable jsx-a11y/no-noninteractive-tabindex
   )
 }
