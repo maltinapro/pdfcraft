@@ -63,7 +63,7 @@
             "name": "Ist die Nutzung kostenlos?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Du kannst die Demo kostenlos ausprobieren; die PDFs tragen dann das Wasserzeichen „Entwurf“. Für Dokumente ohne Wasserzeichen brauchst du ein gekauftes Token, das freigeschaltet wird, sobald der Service in den produktiven Betrieb geht."
+              "text": "Du kannst den Service kostenlos ausprobieren; die PDFs tragen dann das Wasserzeichen „Entwurf“. Für Dokumente ohne Wasserzeichen brauchst du ein gekauftes Token, das du in der App kaufst."
             }
           },
           {
@@ -113,7 +113,6 @@
   </head>
   <body>
     <!-- site-header -->
-    <div class="banner">Demo-System – bitte keine echten Kundendaten eingeben.</div>
 
     <main id="main">
       <section class="hero">
@@ -128,7 +127,7 @@
             <h1>Digitalrechnung, jetzt!</h1>
             <p class="lead">E-Rechnungen (ZUGFeRD &amp; XRechnung) und weitere Geschäftsdokumente direkt auf dem Papier bearbeiten – schnell und ohne Konto.</p>
             <div class="hero-actions">
-              <a class="button" href="/app/">Demo ausprobieren</a>
+              <a class="button" href="/app/">Jetzt ausprobieren</a>
               <a class="button secondary" href="https://github.com/maltinapro/pdfcraft">Quellcode auf GitHub</a>
             </div>
           </div>
@@ -218,7 +217,7 @@
       <section>
         <h2>Was ist das hier?</h2>
         <p>
-          Diese Seite ist ein <strong>Demo-System</strong>. Du kannst hier ausprobieren, wie sich
+          Mit digitalrechnung.jetzt lassen sich
           Rechnungen, Stornorechnungen, Angebote, Auftragsbestätigungen, Lieferscheine und Briefe per Formular zusammenklicken lassen: Logo, Firmenanschrift, Positionen und
           ein paar Gestaltungsoptionen – die Vorschau aktualisiert sich live. Es ist kein
           Konto nötig: Deine Eingaben bleiben nur in deinem Browser gespeichert. Lade dir deshalb
@@ -228,12 +227,12 @@
       </section>
 
       <section id="preise">
-        <h2>Kostenlos testen, später kaufen</h2>
+        <h2>Kostenlos testen oder Token kaufen</h2>
         <div class="pricing">
           <article>
             <h3>Kostenloser Token</h3>
             <p>
-              In der Demo bekommst du automatisch einen <strong>kostenlosen Zugangsschlüssel (Token)</strong>.
+              In der App bekommst du automatisch einen <strong>kostenlosen Zugangsschlüssel (Token)</strong>.
               Er wird nach einer kurzen Prüfung, ob du ein Mensch bist (Anubis), erzeugt, im Browser
               gespeichert und gilt einige Stunden.
             </p>
@@ -247,8 +246,7 @@
             <h3>Gekaufter Token</h3>
             <p>
               Für den <strong>echten Einsatz</strong>: ohne Wasserzeichen und mit höheren Limits, als
-              Monats-, Jahres- oder Abo-Token. Er wird freigeschaltet, sobald der Service in den
-              produktiven Betrieb geht.
+              Monats-, Jahres- oder Abo-Token. Du kaufst ihn in der App unter „Token kaufen“.
             </p>
             <ul>
               <li>Keine Wasserzeichen</li>
@@ -275,7 +273,7 @@
           </details>
           <details>
             <summary>Ist die Nutzung kostenlos?</summary>
-            <p>Du kannst die Demo kostenlos ausprobieren; die PDFs tragen dann das Wasserzeichen „Entwurf“. Für Dokumente ohne Wasserzeichen brauchst du ein gekauftes Token, das freigeschaltet wird, sobald der Service in den produktiven Betrieb geht.</p>
+            <p>Du kannst den Service kostenlos ausprobieren; die PDFs tragen dann das Wasserzeichen „Entwurf“. Für Dokumente ohne Wasserzeichen brauchst du ein gekauftes Token, das du in der App kaufst.</p>
             <p>Mehr dazu im Handbuch: <a href="/handbuch/zugang/">Kostenlose Version und gekaufter Zugang</a>.</p>
           </details>
           <details>
@@ -314,6 +312,11 @@
         <h2>Neuigkeiten</h2>
         <p>Aktuelle Version: <strong>__APP_VERSION__</strong></p>
         <ul class="news">
+          <li>
+            <strong>Wir sind live</strong>: digitalrechnung.jetzt ist kein Demo-System mehr. Die maltina.pro UG
+            (haftungsbeschränkt) ist im Handelsregister eingetragen (Amtsgericht Düsseldorf, HRB 115580), und du kannst
+            Token für Dokumente ohne Wasserzeichen kaufen.
+          </li>
           <li>
             <strong>Handbuch</strong>: Das neue <a href="/handbuch/">Handbuch</a> (auch auf
             <a href="/en/manual/">Englisch</a>) erklärt die App Schritt für Schritt – und dazu Umsatzsteuer,
@@ -543,9 +546,9 @@
             Bei Bedarf können <strong>individuelle PDF-Vorlagen</strong> für dich erstellt werden.
           </li>
           <li>
-            Ich plane die Gründung der <strong>maltina.pro UG (haftungsbeschränkt)</strong>. Sie soll
-            das <strong>Hosting und den Betrieb</strong> des Services anbieten und ihn
-            <strong>weiterentwickeln</strong>. Die Gesellschaft ist noch nicht gegründet.
+            Die <strong>maltina.pro UG (haftungsbeschränkt)</strong> bietet
+            das <strong>Hosting und den Betrieb</strong> des Services an und
+            <strong>entwickelt ihn weiter</strong>.
           </li>
         </ul>
       </section>
@@ -554,7 +557,7 @@
         <h2>Wer steckt dahinter?</h2>
         <p class="company-brand"><a href="https://maltina.pro/"><span class="wordmark-company">maltina<span class="wordmark-company-tld">.pro</span></span></a></p>
         <p>
-          <a href="https://maltina.pro/">maltina.pro UG (haftungsbeschränkt) i. G.</a> entwickelt und
+          <a href="https://maltina.pro/">maltina.pro UG (haftungsbeschränkt)</a> entwickelt und
           verantwortet den Service. <a href="https://vorneweg.org/">Vorneweg</a> unterstützt ihn
           technisch; die Software läuft auf deren Cluster.
         </p>
@@ -563,14 +566,14 @@
       <section class="contact">
         <h2>Interesse?</h2>
         <p>
-          Probiere die Demo aus. Wenn du Fragen hast, eine eigene Vorlage brauchst oder den
+          Probiere digitalrechnung.jetzt aus. Wenn du Fragen hast, eine eigene Vorlage brauchst oder den
           Service nutzen möchtest, schreib an
           <a href="mailto:hello@maltina.pro">hello@maltina.pro</a> (mehr auf
           <a href="https://maltina.pro/">maltina.pro</a>), nutze die Kontaktmöglichkeiten im
           <a href="/impressum.html">Impressum</a> oder eröffne ein Issue auf
           <a href="https://github.com/maltinapro/pdfcraft/issues">GitHub</a>.
         </p>
-        <a class="button" href="/app/">Zur Demo</a>
+        <a class="button" href="/app/">Zur App</a>
       </section>
       </div>
     </main>

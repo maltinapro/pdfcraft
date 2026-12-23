@@ -62,7 +62,6 @@ const TEXT = {
     next: 'Weiter',
     overview: 'Übersicht',
     openApp: 'App öffnen',
-    banner: 'Demo-System – bitte keine echten Kundendaten eingeben.',
     locale: 'de_DE',
   },
   en: {
@@ -81,7 +80,6 @@ const TEXT = {
     next: 'Next',
     overview: 'Overview',
     openApp: 'Open the app',
-    banner: 'Demo system – please do not enter real customer data.',
     locale: 'en_US',
   },
 }
@@ -394,7 +392,6 @@ ${pages[page.lang]
   </head>
   <body>
     <!-- site-header -->
-    <div class="banner">${t.banner}</div>
 
     <div class="manual-layout">
       ${tocHtml ? `<nav class="manual-toc manual-toc-side" aria-label="${t.contents}">
