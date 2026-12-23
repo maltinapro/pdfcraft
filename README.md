@@ -10,7 +10,7 @@
 
 A full-stack **PDF Template Builder** that combines simple form-based configurators for business documents (invoice, credit note, offer, order confirmation, delivery note, letter) in the browser with a blazing-fast Rust backend. Fill in your data and compile it on fixed templates to publication-quality PDFs via Typst — with no local Typst installation required.
 
-**Live demo:** [digitalrechnung.jetzt](https://digitalrechnung.jetzt) — try the [document configurator](https://digitalrechnung.jetzt/app/) without a local installation. Please use sample data only.
+**Live:** [digitalrechnung.jetzt](https://digitalrechnung.jetzt) — use the [document configurator](https://digitalrechnung.jetzt/app/) without a local installation.
 
 ## Features
 

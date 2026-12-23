@@ -260,7 +260,8 @@
     line(length: 100%, stroke: 0.4pt + hair)
     v(-0.6mm)
     [\* Zwischen Unternehmen im Inland, mit Ausnahmen (z.~B. Kleinunternehmer, Rechnungen bis 250~€): digitalrechnung.jetzt/e-rechnungspflicht \
-     maltina.pro UG (haftungsbeschränkt) · Erkrather Str. 401 · 40231 Düsseldorf · hello\@maltina.pro ·
+      maltina.pro UG (haftungsbeschränkt) · Erkrather Str. 401 · 40231 Düsseldorf · hello\@maltina.pro \
+      Sitz: Düsseldorf · Amtsgericht Düsseldorf, HRB 115580 · Geschäftsführung: Maltina Basse ·
      Quellcode: github.com/maltinapro/pdfcraft]
   }))
 }
