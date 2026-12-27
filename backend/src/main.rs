@@ -21,6 +21,7 @@ mod store;
 mod telemetry;
 mod v1;
 mod version;
+mod withdrawal;
 
 use axum::{
     extract::{DefaultBodyLimit, Json},
@@ -554,7 +555,11 @@ async fn health() -> Json<HealthResponse> {
 async fn main() {
     telemetry::init_logging();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if openapi::run_cli(&args) || free::run_cli(&args) || store::run_cli(&args).await {
+    if openapi::run_cli(&args)
+        || free::run_cli(&args)
+        || store::run_cli(&args).await
+        || withdrawal::run_cli(&args).await
+    {
         return;
     }
     let cfg = config::get();

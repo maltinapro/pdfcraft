@@ -435,6 +435,42 @@ pub async fn extend_paid_token_to(id: &str, until: u64) -> Result<Option<u64>, U
     Ok(Some(new_until))
 }
 
+/// Takes `ARGV[1]` seconds from a paid token's end (not below `ARGV[2]` = now); if at most `ARGV[3]`
+/// seconds would remain, the token ends now. Returns the new end, or 0 if there is no such paid token.
+const SHORTEN_SCRIPT: &str = r#"
+if redis.call('HGET', KEYS[1], 'kind') ~= 'paid' then return 0 end
+local ends = tonumber(redis.call('HGET', KEYS[1], 'until'))
+local now = tonumber(ARGV[2])
+if ends <= now then return ends end
+local new_end = ends - tonumber(ARGV[1])
+if new_end - now <= tonumber(ARGV[3]) then new_end = now end
+redis.call('HSET', KEYS[1], 'until', new_end)
+redis.call('EXPIREAT', KEYS[1], new_end + tonumber(ARGV[4]))
+return new_end
+"#;
+
+/// Removes paid time from a token (withdrawal of a payment). A token without paid time left (at most
+/// `grace_secs`) ends now: it no longer works, but is kept for the usual retention (receipts).
+pub async fn shorten_paid_token(
+    id: &str,
+    secs: u64,
+    grace_secs: u64,
+) -> Result<Option<u64>, Unavailable> {
+    if parse_token(&format!("pk_{id}_00")).is_none() {
+        return Ok(None);
+    }
+    let new_until: u64 = redis::Script::new(SHORTEN_SCRIPT)
+        .key(format!("{TOKEN_PREFIX}{id}"))
+        .arg(secs)
+        .arg(now())
+        .arg(grace_secs)
+        .arg(config::get().paid_retention_days * 86_400)
+        .invoke_async(&mut conn()?)
+        .await
+        .map_err(unavailable)?;
+    Ok((new_until != 0).then_some(new_until))
+}
+
 /// Hash field of a paid token per Mollie payment: `r:<payment id>` = the payment date.
 const PAYMENT_FIELD: &str = "r:";
 const ADD_PAYMENT_SCRIPT: &str = r#"
@@ -485,6 +521,169 @@ pub async fn has_payment(id: &str, payment_id: &str) -> Result<bool, Unavailable
         .query_async(&mut conn()?)
         .await
         .map_err(unavailable)
+}
+
+// Withdrawals (§ 356a BGB): a hash per payment id or token id with the time of receipt and the state,
+// and a set of the open ones. No name or contact data. Every script touches one key (cluster).
+const WITHDRAWAL_PREFIX: &str = "pdfcraft:withdrawal:";
+const OPEN_WITHDRAWALS: &str = "pdfcraft:withdrawals:open";
+
+/// `claim` is set once per payment by the automatic refund (or by the operator): a payment is never
+/// refunded twice. ARGV: time of receipt, claim, todo.
+const CLAIM_WITHDRAWAL_SCRIPT: &str = r#"
+redis.call('HSETNX', KEYS[1], 'received', ARGV[1])
+if redis.call('HSETNX', KEYS[1], 'claim', ARGV[2]) == 0 then return 0 end
+redis.call('HSET', KEYS[1], 'status', 'open', 'todo', ARGV[3])
+redis.call('PERSIST', KEYS[1])
+return 1
+"#;
+
+/// A withdrawal without a token is only recorded. An existing record is kept, except that a closed one
+/// is opened again if `ARGV[2]` is 1 (a token id can be withdrawn again for a later purchase).
+const RECORD_WITHDRAWAL_SCRIPT: &str = r#"
+if redis.call('HSETNX', KEYS[1], 'received', ARGV[1]) == 0 then
+  if ARGV[2] == '0' or redis.call('HGET', KEYS[1], 'status') == 'open' then return 0 end
+  redis.call('HSET', KEYS[1], 'received', ARGV[1])
+end
+redis.call('HSET', KEYS[1], 'status', 'open', 'todo', 'manual')
+redis.call('PERSIST', KEYS[1])
+return 1
+"#;
+
+#[derive(Debug)]
+pub struct Withdrawal {
+    /// Payment id (`tr_…`) or token id (`pk_<id>`)
+    pub reference: String,
+    pub received: u64,
+    /// `open`, `refunded` or `done` (by the operator)
+    pub status: String,
+    /// What is left for the operator: `manual` or a list of `refund`, `token`, `subscription`
+    pub todo: String,
+    pub claimed: bool,
+}
+
+pub async fn withdrawal(reference: &str) -> Result<Option<Withdrawal>, Unavailable> {
+    let (received, status, todo, claim): (
+        Option<u64>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) = redis::cmd("HMGET")
+        .arg(format!("{WITHDRAWAL_PREFIX}{reference}"))
+        .arg(&["received", "status", "todo", "claim"])
+        .query_async(&mut conn()?)
+        .await
+        .map_err(unavailable)?;
+    Ok(received.map(|received| Withdrawal {
+        reference: reference.to_string(),
+        received,
+        status: status.unwrap_or_else(|| "open".into()),
+        todo: todo.unwrap_or_default(),
+        claimed: claim.is_some(),
+    }))
+}
+
+/// Whether the refund of this payment has been taken over by a withdrawal.
+pub async fn is_withdrawn(payment_id: &str) -> Result<bool, Unavailable> {
+    redis::cmd("HEXISTS")
+        .arg(format!("{WITHDRAWAL_PREFIX}{payment_id}"))
+        .arg("claim")
+        .query_async(&mut conn()?)
+        .await
+        .map_err(unavailable)
+}
+
+/// Adds to the set of open withdrawals before the record is written, so none is ever missed
+/// (`open_withdrawals` drops entries without an open record).
+async fn add_open(reference: &str) -> Result<(), Unavailable> {
+    redis::cmd("SADD")
+        .arg(OPEN_WITHDRAWALS)
+        .arg(reference)
+        .query_async(&mut conn()?)
+        .await
+        .map_err(unavailable)
+}
+
+/// True if this call took over the refund of the payment.
+pub async fn claim_withdrawal(
+    reference: &str,
+    claim: &str,
+    todo: &str,
+) -> Result<bool, Unavailable> {
+    add_open(reference).await?;
+    let claimed: i64 = redis::Script::new(CLAIM_WITHDRAWAL_SCRIPT)
+        .key(format!("{WITHDRAWAL_PREFIX}{reference}"))
+        .arg(now())
+        .arg(claim)
+        .arg(todo)
+        .invoke_async(&mut conn()?)
+        .await
+        .map_err(unavailable)?;
+    Ok(claimed == 1)
+}
+
+/// Records a withdrawal for the operator. False if it was already recorded.
+pub async fn record_withdrawal(reference: &str, reopen: bool) -> Result<bool, Unavailable> {
+    add_open(reference).await?;
+    let recorded: i64 = redis::Script::new(RECORD_WITHDRAWAL_SCRIPT)
+        .key(format!("{WITHDRAWAL_PREFIX}{reference}"))
+        .arg(now())
+        .arg(u8::from(reopen))
+        .invoke_async(&mut conn()?)
+        .await
+        .map_err(unavailable)?;
+    Ok(recorded == 1)
+}
+
+/// Stores the new state. Open records are kept until they are done, others for the token retention
+/// (at least 30 days, longer than payments are accepted by the webhook).
+pub async fn set_withdrawal(reference: &str, status: &str, todo: &str) -> Result<(), Unavailable> {
+    let key = format!("{WITHDRAWAL_PREFIX}{reference}");
+    let mut c = conn()?;
+    redis::cmd("HSET")
+        .arg(&key)
+        .arg(&["status", status, "todo", todo])
+        .query_async::<()>(&mut c)
+        .await
+        .map_err(unavailable)?;
+    if status == "open" {
+        return Ok(());
+    }
+    redis::cmd("EXPIRE")
+        .arg(&key)
+        .arg(config::get().paid_retention_days.max(30) * 86_400)
+        .query_async::<()>(&mut c)
+        .await
+        .map_err(unavailable)?;
+    redis::cmd("SREM")
+        .arg(OPEN_WITHDRAWALS)
+        .arg(reference)
+        .query_async(&mut c)
+        .await
+        .map_err(unavailable)
+}
+
+/// All open withdrawals, oldest first.
+pub async fn open_withdrawals() -> Result<Vec<Withdrawal>, Unavailable> {
+    let references: Vec<String> = redis::cmd("SMEMBERS")
+        .arg(OPEN_WITHDRAWALS)
+        .query_async(&mut conn()?)
+        .await
+        .map_err(unavailable)?;
+    let mut open = Vec::new();
+    for reference in references {
+        match withdrawal(&reference).await? {
+            Some(w) if w.status == "open" => open.push(w),
+            _ => redis::cmd("SREM")
+                .arg(OPEN_WITHDRAWALS)
+                .arg(&reference)
+                .query_async(&mut conn()?)
+                .await
+                .map_err(unavailable)?,
+        }
+    }
+    open.sort_by(|a, b| (a.received, &a.reference).cmp(&(b.received, &b.reference)));
+    Ok(open)
 }
 
 /// Stores a short-lived value (used for one-time token hand-over after a purchase).
@@ -701,7 +900,7 @@ fn arg_value(args: &[String], name: &str) -> Option<String> {
         .cloned()
 }
 
-fn die(msg: impl std::fmt::Display, code: i32) -> ! {
+pub(crate) fn die(msg: impl std::fmt::Display, code: i32) -> ! {
     eprintln!("{msg}");
     std::process::exit(code)
 }

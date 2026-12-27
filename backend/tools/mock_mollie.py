@@ -21,6 +21,10 @@ button and, for paid payments, "Refund" and "Chargeback" buttons. Or by hand, af
     curl -X POST http://127.0.0.1:9200/refund/<payment id>?amount=1.00      # default: the full amount
     curl -X POST http://127.0.0.1:9200/chargeback/<payment id>?amount=1.00
 
+`POST /v2/payments/<id>/refunds` (used for withdrawals) refunds and then calls the webhook. With
+`MOCK_MOLLIE_FAIL_REFUNDS=1` it answers 422 like Mollie without enough balance.
+Ids count up from `MOCK_MOLLIE_START` (default 0; the tests set it, so ids differ between runs).
+
 The mock follows the documented request/response shapes (payments, customers, subscriptions) and
 keeps everything in memory. The webhook is called like Mollie does: `POST id=tr_…` (form), no signature.
 """
@@ -28,13 +32,14 @@ import html
 import json
 import os
 import sys
+import threading
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-payments, customers, subscriptions = {}, {}, {}
-counter = {"n": 0}
+payments, customers, subscriptions, refunds = {}, {}, {}, {}
+counter = {"n": int(os.environ.get("MOCK_MOLLIE_START", "0"))}
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 9200
 PUBLIC = os.environ.get("MOCK_MOLLIE_PUBLIC_URL", f"http://127.0.0.1:{PORT}").rstrip("/")
 PAGE = "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Mollie mock</title><body style='font:16px system-ui;max-width:640px;margin:2rem auto;padding:0 1rem'>"
@@ -196,6 +201,8 @@ class Handler(BaseHTTPRequestHandler):
                 "_links": {"checkout": {"href": f"{PUBLIC}/checkout/{pid}"}},
             }
             return self.reply(201, payments[pid])
+        if len(parts) == 4 and parts[1] == "payments" and parts[3] == "refunds" and parts[2] in payments:
+            return self.create_refund(payments[parts[2]], body)
         if len(parts) == 4 and parts[1] == "customers" and parts[3] == "subscriptions":
             if parts[2] not in customers:
                 return self.reply(404, {"status": 404, "detail": "No such customer"})
@@ -207,6 +214,24 @@ class Handler(BaseHTTPRequestHandler):
             }
             return self.reply(201, subscriptions[sid])
         self.reply(404, {"status": 404, "detail": "No such resource"})
+
+    def create_refund(self, payment, body):
+        key = self.headers.get("Idempotency-Key")
+        if key in refunds:
+            return self.reply(201, refunds[key])
+        if os.environ.get("MOCK_MOLLIE_FAIL_REFUNDS"):
+            return self.reply(422, {"status": 422, "title": "Unprocessable Entity", "detail": "Insufficient balance"})
+        currency = payment["amount"]["currency"]
+        refunded = float(payment.get("amountRefunded", {}).get("value", 0)) + float(body["amount"]["value"])
+        if payment["status"] != "paid" or body["amount"]["currency"] != currency or refunded > float(payment["amount"]["value"]):
+            return self.reply(422, {"status": 422, "title": "Unprocessable Entity", "detail": "Refund not possible"})
+        payment["amountRefunded"] = {"currency": currency, "value": f"{refunded:.2f}"}
+        refund = {"resource": "refund", "id": new_id("re"), "paymentId": payment["id"], "amount": body["amount"], "status": "pending"}
+        if key:
+            refunds[key] = refund
+        # Like Mollie, the webhook of the payment is called afterwards
+        threading.Thread(target=call_webhook, args=(payment["webhookUrl"], payment["id"]), daemon=True).start()
+        self.reply(201, refund)
 
     def local(self, parts):
         if parts[0] == "pay" and parts[1] in payments:

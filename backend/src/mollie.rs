@@ -625,6 +625,12 @@ pub async fn webhook(body: Bytes) -> Result<Response, ApiError> {
         // Answered with 200, so Mollie does not retry
         tracing::warn!(event = "mollie_old_payment_ignored", payment_id = %id);
         ("other", Ok(()))
+    } else if store::is_withdrawn(&id)
+        .await
+        .map_err(|_| store_unavailable())?
+    {
+        // Also called for the refund of a withdrawal: never extends or subscribes again
+        ("other", Ok(()))
     } else if str_at(&payment, &["sequenceType"]) == Some("recurring")
         && payment.get("subscriptionId").is_some()
     {
@@ -726,6 +732,16 @@ pub async fn cancel_subscription(
         .split_once('/')
         .filter(|(c, s)| valid_ref(c) && valid_ref(s))
         .ok_or_else(no_subscription)?;
+    delete_subscription(customer_id, subscription_id).await?;
+    store::delete_key(&key)
+        .await
+        .map_err(|_| store_unavailable())?;
+    crate::metrics::mollie_event("cancel", "ok");
+    tracing::info!(event = "subscription_cancelled", token_id = %client.id, token_plan = %client.plan);
+    Ok(Json(json!({ "cancelled": true })).into_response())
+}
+
+async fn delete_subscription(customer_id: &str, subscription_id: &str) -> Result<(), ApiError> {
     let (status, json) = call(
         Method::DELETE,
         &format!("/customers/{customer_id}/subscriptions/{subscription_id}"),
@@ -743,12 +759,43 @@ pub async fn cancel_subscription(
         );
         return Err(upstream("Mollie could not cancel the subscription"));
     }
-    store::delete_key(&key)
+    Ok(())
+}
+
+/// Ends the subscription a payment belongs to (for withdrawals): the one that charged it, or for a
+/// first payment the stored one of the token with the same Mollie customer. A one-off payment has no
+/// customer and therefore no subscription.
+pub(crate) async fn end_subscription_of(token_id: &str, payment: &Value) -> Result<(), ApiError> {
+    let Some(customer_id) = str_at(payment, &["customerId"]).filter(|id| valid_ref(id)) else {
+        return Ok(());
+    };
+    let key = format!("{SUBSCRIPTION_OF_PREFIX}{token_id}");
+    let stored = store::get_value(&key)
         .await
         .map_err(|_| store_unavailable())?;
-    crate::metrics::mollie_event("cancel", "ok");
-    tracing::info!(event = "subscription_cancelled", token_id = %client.id, token_plan = %client.plan);
-    Ok(Json(json!({ "cancelled": true })).into_response())
+    let stored = stored
+        .as_deref()
+        .and_then(|v| v.split_once('/'))
+        .filter(|(c, s)| *c == customer_id && valid_ref(s))
+        .map(|(_, s)| s);
+    let Some(subscription_id) = str_at(payment, &["subscriptionId"])
+        .filter(|id| valid_ref(id))
+        .or(stored)
+    else {
+        return Ok(());
+    };
+    delete_subscription(customer_id, subscription_id).await?;
+    if stored == Some(subscription_id) {
+        store::delete_key(&key)
+            .await
+            .map_err(|_| store_unavailable())?;
+    }
+    tracing::info!(
+        event = "subscription_cancelled",
+        token_id,
+        reason = "withdrawal"
+    );
+    Ok(())
 }
 
 // -------------------------------------------------------------------- claim

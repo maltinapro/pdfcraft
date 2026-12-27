@@ -120,6 +120,7 @@ pub struct Metrics {
     pub slots_in_use: Gauge,
     pub store_errors: Counter,
     pub mollie_events: Family<MollieLabels, Counter>,
+    pub withdrawals_open: Gauge,
 }
 
 struct State {
@@ -180,6 +181,7 @@ fn build() -> State {
         slots_in_use: Gauge::default(),
         store_errors: Counter::default(),
         mollie_events: Family::default(),
+        withdrawals_open: Gauge::default(),
     };
 
     let mut r = Registry::with_prefix("pdfcraft");
@@ -298,6 +300,11 @@ fn build() -> State {
         "mollie_events",
         "Mollie webhook events by type and result",
         m.mollie_events.clone(),
+    );
+    r.register(
+        "withdrawals_open",
+        "Withdrawals the operator still has to handle (refreshed every minute)",
+        m.withdrawals_open.clone(),
     );
 
     let info: Family<VersionLabels, Gauge> = Family::default();
@@ -495,7 +502,7 @@ pub async fn serve(addr: String) {
     }
 }
 
-/// Refreshes the `tokens_active` gauge from Valkey once a minute.
+/// Refreshes the `tokens_active` and `withdrawals_open` gauges from Valkey once a minute.
 pub async fn refresh_active_tokens_forever() {
     loop {
         if let Ok(counts) = crate::store::count_active_tokens().await {
@@ -504,6 +511,9 @@ pub async fn refresh_active_tokens_forever() {
             for ((kind, plan), n) in counts {
                 g.get_or_create(&TokenLabels { kind, plan }).set(n as i64);
             }
+        }
+        if let Ok(open) = crate::store::open_withdrawals().await {
+            get().withdrawals_open.set(open.len() as i64);
         }
         tokio::time::sleep(std::time::Duration::from_secs(60)).await;
     }

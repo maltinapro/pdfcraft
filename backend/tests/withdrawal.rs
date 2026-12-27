@@ -1,0 +1,404 @@
+//! End-to-end tests of the withdrawal function (§ 356a BGB): the backend binary against the Mollie mock
+//! (`tools/mock_mollie.py`, needs `python3`) and Valkey. Skipped without `VALKEY_URL`.
+
+use base64::{engine::general_purpose::STANDARD, Engine};
+use serde_json::{json, Value};
+use std::fs::File;
+use std::net::TcpListener;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// A name that must appear in the confirmations only.
+const NAME: &str = "Zacharias Widerrufer-Testname";
+
+struct Process(Child);
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn free_port() -> u16 {
+    TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+struct Stack {
+    api: String,
+    mock: String,
+    valkey: String,
+    log: PathBuf,
+    http: reqwest::Client,
+    _processes: [Process; 2],
+}
+
+/// Starts a mock and a backend that uses it.
+async fn start(valkey: &str, fail_refunds: bool) -> Stack {
+    let (mock_port, api_port) = (free_port(), free_port());
+    // Distinct ids for every run and stack, as the handled payments stay in Valkey
+    static STACKS: AtomicU64 = AtomicU64::new(0);
+    let millis = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis();
+    let first_id = millis * 1000 + u128::from(STACKS.fetch_add(1, Ordering::Relaxed)) * 100;
+    let mock = Command::new("python3")
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tools/mock_mollie.py"))
+        .arg(mock_port.to_string())
+        .env("MOCK_MOLLIE_START", first_id.to_string())
+        .env(
+            "MOCK_MOLLIE_FAIL_REFUNDS",
+            if fail_refunds { "1" } else { "" },
+        )
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("python3 is needed for the Mollie mock");
+    let log = std::env::temp_dir().join(format!("pdfcraft-withdrawal-{api_port}.log"));
+    let file = File::create(&log).unwrap();
+    let api = format!("http://127.0.0.1:{api_port}");
+    let backend = backend_command(valkey)
+        .env("BIND_ADDR", format!("127.0.0.1:{api_port}"))
+        .env("METRICS_ADDR", "off")
+        .env("PAID_TOKENS_ENABLED", "true")
+        .env("MOLLIE_API_KEY", "test_mock")
+        .env("MOLLIE_API_URL", format!("http://127.0.0.1:{mock_port}/v2"))
+        .env("PUBLIC_URL", &api)
+        .env("MOLLIE_REDIRECT_URL", "http://127.0.0.1/app/")
+        .env("PAID_PRICES", "starter:31=2.90")
+        .stdout(file.try_clone().unwrap())
+        .stderr(file)
+        .spawn()
+        .unwrap();
+    let stack = Stack {
+        api,
+        mock: format!("http://127.0.0.1:{mock_port}"),
+        valkey: valkey.to_string(),
+        log,
+        http: reqwest::Client::new(),
+        _processes: [Process(mock), Process(backend)],
+    };
+    for url in [format!("{}/health", stack.api), format!("{}/", stack.mock)] {
+        let mut ready = false;
+        for _ in 0..600 {
+            if stack.http.get(&url).send().await.is_ok() {
+                ready = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(ready, "{url} did not start");
+    }
+    stack
+}
+
+fn backend_command(valkey: &str) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_pdfcraft-backend"));
+    command.env("VALKEY_URL", valkey);
+    command
+}
+
+impl Stack {
+    async fn send(&self, request: reqwest::RequestBuilder) -> (u16, Value) {
+        let response = request.send().await.unwrap();
+        let status = response.status().as_u16();
+        (status, response.json().await.unwrap_or_default())
+    }
+
+    async fn get(&self, path: &str, token: &str) -> (u16, Value) {
+        self.send(
+            self.http
+                .get(format!("{}{path}", self.api))
+                .bearer_auth(token),
+        )
+        .await
+    }
+
+    async fn post(&self, path: &str, token: Option<&str>, body: Value) -> (u16, Value) {
+        let mut request = self.http.post(format!("{}{path}", self.api)).json(&body);
+        if let Some(token) = token {
+            request = request.bearer_auth(token);
+        }
+        self.send(request).await
+    }
+
+    async fn mock_payment(&self, id: &str) -> Value {
+        let url = format!("{}/v2/payments/{id}", self.mock);
+        self.send(self.http.get(url).bearer_auth("test_mock"))
+            .await
+            .1
+    }
+
+    async fn mock_page(&self) -> String {
+        let response = self.http.get(format!("{}/", self.mock)).send().await;
+        response.unwrap().text().await.unwrap()
+    }
+
+    /// Checks out and pays at the mock; returns the payment id and the order.
+    async fn pay(&self, token_id: Option<&str>, subscription: bool) -> (String, String) {
+        let body = json!({ "plan": "starter", "days": 31, "subscription": subscription, "tokenId": token_id });
+        let (status, checkout) = self.post("/v1/checkout", None, body).await;
+        assert_eq!(status, 200, "{checkout}");
+        let url = checkout["checkoutUrl"].as_str().unwrap();
+        let payment = url.rsplit('/').next().unwrap().to_string();
+        let paid = self
+            .send(self.http.post(format!("{}/pay/{payment}", self.mock)))
+            .await
+            .1;
+        assert_eq!(paid["webhook"], 200);
+        (payment, checkout["order"].as_str().unwrap().to_string())
+    }
+
+    /// Buys a new token; returns the token and the payment id.
+    async fn buy(&self, subscription: bool) -> (String, String) {
+        let (payment, order) = self.pay(None, subscription).await;
+        let url = format!("{}/v1/tokens/claim?order={order}", self.api);
+        let (status, claim) = self.send(self.http.get(url)).await;
+        assert_eq!(status, 200, "{claim}");
+        (claim["token"].as_str().unwrap().to_string(), payment)
+    }
+
+    async fn withdraw(&self, token: &str, payment: &str) -> (u16, Value) {
+        let body = json!({ "paymentId": payment, "name": NAME, "lang": "de" });
+        self.post("/v1/withdrawals", Some(token), body).await
+    }
+
+    async fn manual(&self, reference: &str) -> (u16, Value) {
+        let body = json!({ "reference": reference, "name": NAME, "lang": "en" });
+        self.post("/v1/withdrawals/manual", None, body).await
+    }
+
+    /// End of the token in seconds since the epoch (from Valkey).
+    fn token_end(&self, token: &str) -> i64 {
+        let mut c = redis::Client::open(self.valkey.as_str())
+            .unwrap()
+            .get_connection()
+            .unwrap();
+        redis::cmd("HGET")
+            .arg(format!("pdfcraft:token:{}", token_id(token)))
+            .arg("until")
+            .query(&mut c)
+            .unwrap()
+    }
+
+    fn cli(&self, args: &[&str]) -> String {
+        let output = backend_command(&self.valkey).args(args).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    /// The name is neither in the log nor in Valkey.
+    fn assert_name_not_kept(&self) {
+        let log = std::fs::read_to_string(&self.log).unwrap();
+        assert!(log.contains("withdrawal_received"), "{log}");
+        assert!(!log.contains("Widerrufer"), "name in the log: {log}");
+        let mut c = redis::Client::open(self.valkey.as_str())
+            .unwrap()
+            .get_connection()
+            .unwrap();
+        let keys: Vec<String> = redis::cmd("KEYS").arg("pdfcraft:*").query(&mut c).unwrap();
+        for key in keys {
+            let kind: String = redis::cmd("TYPE").arg(&key).query(&mut c).unwrap();
+            let command = match kind.as_str() {
+                "string" => redis::cmd("GET").arg(&key).to_owned(),
+                "hash" => redis::cmd("HGETALL").arg(&key).to_owned(),
+                "set" => redis::cmd("SMEMBERS").arg(&key).to_owned(),
+                _ => continue,
+            };
+            let value: redis::Value = command.query(&mut c).unwrap();
+            let value = format!("{value:?}");
+            assert!(!value.contains("Widerrufer"), "name in {key}: {value}");
+        }
+    }
+}
+
+fn token_id(token: &str) -> &str {
+    token.split('_').nth(1).unwrap()
+}
+
+fn assert_confirmation(answer: &Value, status: &str) {
+    assert_eq!(answer["status"], status, "{answer}");
+    assert!(answer["declaration"].as_str().unwrap().contains(NAME));
+    assert!(answer["receivedAt"].as_str().unwrap().ends_with('Z'));
+    let pdf = STANDARD.decode(answer["pdf"].as_str().unwrap()).unwrap();
+    assert!(pdf.starts_with(b"%PDF"));
+}
+
+fn valkey_url() -> Option<String> {
+    let url = std::env::var("VALKEY_URL").ok().filter(|v| !v.is_empty());
+    if url.is_none() {
+        eprintln!("VALKEY_URL not set, skipping");
+    }
+    url
+}
+
+#[tokio::test]
+async fn withdrawals_refund_in_full_and_keep_no_name() {
+    let Some(valkey) = valkey_url() else { return };
+    let stack = start(&valkey, false).await;
+    let (token, first) = stack.buy(false).await;
+    let first_end = stack.token_end(&token);
+
+    // Renewal of the same token
+    let (renewal, _) = stack.pay(Some(token_id(&token)), false).await;
+    assert_eq!(stack.token_end(&token), first_end + 31 * 86_400);
+
+    let (status, list) = stack.get("/v1/withdrawals", &token).await;
+    assert_eq!(status, 200, "{list}");
+    let payments = list["payments"].as_array().unwrap();
+    assert_eq!(payments.len(), 2, "{list}");
+    assert!(payments.iter().all(|p| p["amount"] == "2.90"));
+    assert!(payments.iter().all(|p| p["withdrawn"].is_null()));
+
+    // Ids alone never refund or block anything
+    let (status, _) = stack.withdraw("", &renewal).await;
+    assert_eq!(status, 401);
+    let (other, _) = stack.buy(false).await;
+    let (status, answer) = stack.withdraw(&other, &renewal).await;
+    assert_eq!((status, &answer["error"]), (404, &json!("unknown_payment")));
+    for reference in [renewal.clone(), format!("pk_{}_0123", token_id(&token))] {
+        let (status, answer) = stack.manual(&reference).await;
+        assert_eq!(status, 200, "{answer}");
+        assert_confirmation(&answer, "open");
+    }
+    assert!(stack.mock_payment(&renewal).await["amountRefunded"].is_null());
+    assert_eq!(stack.token_end(&token), first_end + 31 * 86_400);
+    let open = stack.cli(&["withdrawals", "list"]);
+    let token_reference = format!("pk_{}", token_id(&token));
+    assert!(
+        open.contains(&renewal) && open.contains(&token_reference),
+        "{open}"
+    );
+    assert!(!open.contains("_0123"), "secret stored: {open}");
+    stack.cli(&["withdrawals", "done", &token_reference]);
+
+    // The renewal only: full amount once, also when sent twice at the same time
+    let (a, b) = tokio::join!(
+        stack.withdraw(&token, &renewal),
+        stack.withdraw(&token, &renewal)
+    );
+    assert_eq!((a.0, b.0), (200, 200), "{} {}", a.1, b.1);
+    let refunded = if a.1["status"] == "refunded" {
+        a.1
+    } else {
+        b.1
+    };
+    assert_confirmation(&refunded, "refunded");
+    assert_eq!(
+        stack.mock_payment(&renewal).await["amountRefunded"]["value"],
+        "2.90"
+    );
+    assert_eq!(stack.token_end(&token), first_end);
+    assert!(!stack.cli(&["withdrawals", "list"]).contains(&renewal));
+    // Repeating it confirms again without another refund or shortening
+    let (status, again) = stack.withdraw(&token, &renewal).await;
+    assert_eq!(status, 200);
+    assert_confirmation(&again, "refunded");
+    // The webhook that follows a refund does not add the time again
+    let webhook = stack
+        .http
+        .post(format!("{}/v1/mollie/webhook", stack.api))
+        .form(&[("id", renewal.as_str())]);
+    assert_eq!(webhook.send().await.unwrap().status(), 200);
+    assert_eq!(stack.token_end(&token), first_end);
+    assert_eq!(stack.get("/v1/token", &token).await.0, 200);
+
+    // Without paid time left the token is blocked, but the confirmation can still be repeated
+    let (status, answer) = stack.withdraw(&token, &first).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_confirmation(&answer, "refunded");
+    assert_eq!(stack.get("/v1/token", &token).await.0, 401);
+    let (_, list) = stack.get("/v1/withdrawals", &token).await;
+    let payments = list["payments"].as_array().unwrap();
+    assert!(
+        payments.iter().all(|p| p["withdrawn"] == "refunded"),
+        "{list}"
+    );
+    stack.assert_name_not_kept();
+}
+
+#[tokio::test]
+async fn withdrawal_of_a_subscription_ends_it_and_the_period_is_limited() {
+    let Some(valkey) = valkey_url() else { return };
+    let stack = start(&valkey, false).await;
+    let (token, payment) = stack.buy(true).await;
+    assert!(stack.mock_page().await.contains(": active"));
+
+    // A payment from long ago is neither listed nor refunded
+    let mut c = redis::Client::open(valkey.as_str())
+        .unwrap()
+        .get_connection()
+        .unwrap();
+    let key = format!("pdfcraft:token:{}", token_id(&token));
+    let field = format!("r:{payment}");
+    let paid_at: String = redis::cmd("HGET")
+        .arg(&key)
+        .arg(&field)
+        .query(&mut c)
+        .unwrap();
+    let set = |value: &str, c: &mut redis::Connection| {
+        redis::cmd("HSET")
+            .arg(&key)
+            .arg(&field)
+            .arg(value)
+            .query::<()>(c)
+            .unwrap()
+    };
+    set("2026-01-05T10:00:00+00:00", &mut c);
+    let (_, list) = stack.get("/v1/withdrawals", &token).await;
+    assert_eq!(list["payments"], json!([]));
+    let (status, answer) = stack.withdraw(&token, &payment).await;
+    assert_eq!(
+        (status, &answer["error"]),
+        (409, &json!("withdrawal_period_over"))
+    );
+    assert!(stack.mock_payment(&payment).await["amountRefunded"].is_null());
+    set(&paid_at, &mut c);
+
+    let (status, answer) = stack.withdraw(&token, &payment).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_confirmation(&answer, "refunded");
+    let page = stack.mock_page().await;
+    assert!(
+        page.contains(": canceled") && !page.contains(": active"),
+        "{page}"
+    );
+    assert_eq!(stack.get("/v1/token", &token).await.0, 401);
+
+    let (status, answer) = stack.manual("pk_not-a-token").await;
+    assert_eq!(
+        (status, &answer["error"]),
+        (400, &json!("invalid_reference"))
+    );
+    stack.assert_name_not_kept();
+}
+
+#[tokio::test]
+async fn a_failed_refund_stays_open_for_the_operator() {
+    let Some(valkey) = valkey_url() else { return };
+    let stack = start(&valkey, true).await;
+    let (token, payment) = stack.buy(false).await;
+
+    let (status, answer) = stack.withdraw(&token, &payment).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_confirmation(&answer, "open");
+    // The contract has ended anyway
+    assert_eq!(stack.get("/v1/token", &token).await.0, 401);
+    let open = stack.cli(&["withdrawals", "list"]);
+    let line = open.lines().find(|l| l.starts_with(&payment)).unwrap();
+    assert!(line.ends_with("refund"), "{line}");
+
+    stack.cli(&["withdrawals", "done", &payment]);
+    assert!(!stack.cli(&["withdrawals", "list"]).contains(&payment));
+    let (status, answer) = stack.withdraw(&token, &payment).await;
+    assert_eq!(status, 200);
+    assert_confirmation(&answer, "refunded");
+    stack.assert_name_not_kept();
+}
