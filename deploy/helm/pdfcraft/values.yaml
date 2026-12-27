@@ -29,6 +29,9 @@ backend:
   # backend.env.PAID_TOKENS_ENABLED="true", PUBLIC_URL, MOLLIE_REDIRECT_URL and PAID_PRICES;
   # see docs/12-paid-tokens-mollie.md)
   mollieSecret: ""
+  # Receipts of token payments (small-amount invoice, § 33 UStDV) are off unless backend.env has
+  # RECEIPT_SELLER_NAME, RECEIPT_SELLER_STREET, RECEIPT_SELLER_CITY and RECEIPT_VAT_RATE (optional:
+  # RECEIPT_SELLER_VAT_ID, RECEIPT_SELLER_TAX_NR). The seller data is printed on every receipt.
   # Name of a Secret with the keys INTERNETMARKE_CLIENT_ID and INTERNETMARKE_CLIENT_SECRET (app
   # credentials of the DHL developer portal). Only needed together with
   # backend.env.INTERNETMARKE_ENABLED="true"; see docs/14-internetmarke-integration.md
