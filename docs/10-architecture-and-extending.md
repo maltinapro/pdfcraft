@@ -44,6 +44,7 @@ pdfcraft/
 │   ├── public/                       # Logo (logo.svg), favicons, icons, og-image, robots.txt, sitemap.xml
 │   ├── partials/site-{header,footer}.html  # Header and footer shared by all static pages (`<!-- site-header -->`, `<!-- site-footer -->`; `.en.html` variants)
 │   ├── manual/{de,en}/*.md           # User manual sources (Markdown + front matter); scripts/build-manual.mjs renders them into handbuch/ and en/manual/ (git-ignored) and writes manual/topics.generated.json
+│   ├── vertrag-widerrufen/, en/withdraw/  # Withdrawal pages (§ 356a BGB; `src/withdraw.ts`, `src/withdraw.css`)
 │   ├── <slug>/index.html             # Static SEO pages (zugferd-rechnung-erstellen, xrechnung-generator, stornorechnung-gutschrift-e-rechnung, e-rechnungspflicht, zugferd-xrechnung-pruefen)
 │   ├── packages/design/              # @maltinapro/pdfcraft-design (npm workspace, MIT): tokens.css, ui.css, components (Button, Card, Banner, Menu, ...), icons, theme; see its README + CHANGELOG
 │   ├── packages/editor/              # @maltinapro/pdfcraft-editor (npm workspace, MIT): PaperEditor, zone model, forms, preview, adapter interface; see its README
@@ -60,7 +61,7 @@ pdfcraft/
 │       │   ├── masterData.ts         # Saved recipients and articles (`localStorage` key `pdfcraft.masterData`, `masterDataVersion` 1), strict parser, merge/seed helpers
 │       │   ├── einvoice/             # E-invoice viewer: extract.ts (PDF/XML -> XML), xml.ts, parse.ts (CII + UBL -> view model), check.ts (plausibility checks), format.ts, testdata/
 │       │   └── api.ts                # free token handling + requestPdf() / requestDocument()
-│       └── template/                 # layout.typ (shared layout + design tokens) + invoice/credit-note/offer/order/delivery-note/letter/dunning/report.typ, receipt.typ (receipts of token payments)
+│       └── template/                 # layout.typ (shared layout + design tokens) + invoice/credit-note/offer/order/delivery-note/letter/dunning/report.typ, receipt.typ (receipts of token payments), withdrawal.typ (confirmation of receipt)
 │
 └── backend/                          # Rust (Axum + typst-as-lib + typst-pdf + minijinja)
     ├── Cargo.toml
@@ -74,6 +75,7 @@ pdfcraft/
     ├── src/dunning.rs                # dunning letter (`dunning` type): invoices, fees, interest, totals in cents, audit record
     ├── src/interest.rs               # § 288 BGB default interest: day-exact split over base-rate periods (table `src/data/base-rates.json`, env `BASE_RATES`)
     ├── src/receipt.rs                # receipts of token payments (§ 33 UStDV): /v1/receipts, rendered on demand from the Mollie payment, nothing stored
+    ├── src/withdrawal.rs             # withdrawal (§ 356a BGB): /v1/withdrawals, full refund, confirmation PDF, `withdrawals` CLI
     ├── src/internetmarke.rs          # Deutsche Post stamps (optional): /v1/postage/* (products, stamps, bulk, recover), test API for free tokens, nothing stored
     ├── src/postage.rs                # stamp PNG validation and 1:1 sizing for the templates
     ├── src/store.rs                  # tokens + rate limit (Valkey), `tokens` CLI

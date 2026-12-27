@@ -21,6 +21,8 @@ const publicPages = [
   ['/datenschutz.html', 'datenschutz'],
   ['/agb.html', 'agb'],
   ['/widerruf.html', 'widerruf'],
+  ['/vertrag-widerrufen/', 'vertrag-widerrufen'],
+  ['/en/withdraw/', 'withdraw'],
   ['/api/', 'api'],
   ['/handbuch/', 'handbuch'],
   ['/handbuch/umsatzsteuer/', 'handbuch-umsatzsteuer'],

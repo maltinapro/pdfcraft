@@ -4,7 +4,7 @@ Purchased tokens (`pk_…`) are for productive use: higher limits (by plan), no 
 
 PDFCraft stores the token (SHA-256 hash of the secret, plan, limit, end date) and, with it, the Mollie payment ID and payment date of every payment (for the [receipts](#receipts--33-ustdv)). No names, companies, e-mail addresses, account or card data; Mollie keeps the payments (and an empty customer object for subscriptions). After a token ran out it stays in Valkey for `PAID_TOKEN_RETENTION_DAYS` (default 365, so customers can renew it by its id) and is then deleted by Valkey itself.
 
-> Status: implemented and tested against a local mock of the Mollie API (`backend/tools/mock_mollie.py`: checkout, webhook, claim, renewal, subscription, duplicates, receipts, refund, chargeback). It has **not** been tested against a live Mollie account; check it in Mollie's test mode (`test_…` key) first.
+> Status: implemented and tested against a local mock of the Mollie API (`backend/tools/mock_mollie.py`: checkout, webhook, claim, renewal, subscription, duplicates, receipts, refund, chargeback, withdrawal). It has **not** been tested against a live Mollie account; check it in Mollie's test mode (`test_…` key) first.
 
 ## Flow
 
@@ -61,6 +61,36 @@ Every paid payment (first purchase, renewal, subscription charge) has a small-am
 
 **Confirm before switching it on:** regular VAT of 19 % (not § 19 UStG; VAT shown without being owed is owed under § 14c UStG); customers abroad (without customer data their country is unknown, so consider restricting the offer to Germany); duplicate and retention (above); how refunds and withdrawals are booked. The receipt is not the contract confirmation of § 312f BGB.
 
+## Withdrawal (§ 356a BGB)
+
+Consumers withdraw on `/vertrag-widerrufen/` or `/en/withdraw/` (link "Vertrag widerrufen" in the footer of every static page, on the purchase page, in the app menu and on the "More" page; Anubis lets both pages through). The app sends no e-mail and stores no name or contact data. **The full amount of the withdrawn payment is always refunded**, however much the token was used (no Wertersatz). It is on whenever `MOLLIE_API_KEY` is set, also after sales were switched off. API: [Withdrawals](09-api-reference.md#withdrawals).
+
+**With the token** (normal case, automatic): the page fills in the stored token and lists its payments whose period still runs. The consumer picks one, enters the name and taps "Widerruf bestätigen". The backend then, in this order:
+
+1. removes the time of this payment from the token (a renewal or subscription charge only loses its own period; a token without paid time left is blocked, but kept so the confirmation and receipts can still be fetched),
+2. ends the Mollie subscription the payment belongs to,
+3. refunds everything not yet returned at Mollie (with an idempotency key, so a payment is never refunded twice),
+4. returns the confirmation of receipt with date and time, which the page downloads as PDF.
+
+If a step fails (for example no Mollie balance, or a chargeback on the payment) the withdrawal stays **open** for the operator, and the page says that the refund is still outstanding. The paid webhook ignores a withdrawn payment, so a late or repeated call cannot give the time back.
+
+**Without the token** the consumer enters the payment ID (`tr_…`) or the token ID (`pk_<id>`) and the name. This is only recorded; an ID alone never refunds or blocks anything. The operator checks it (in Mollie, the description and metadata identify the payment) and refunds the full amount.
+
+**Period:** 14 days after the day of payment in Germany, moved past weekends and public holidays (§ 193 BGB; holidays of single states count, in favor of the consumer). Every renewal and subscription charge starts a period of its own. Afterwards the automatic function refuses and points to hello@maltina.pro. Only payments recorded since the [receipts](#receipts--33-ustdv) feature are listed.
+
+**Operator:**
+
+```bash
+pdfcraft-backend withdrawals list          # open withdrawals: time, id, what is left to do
+pdfcraft-backend withdrawals done <id>     # after you handled it (refund in the Mollie dashboard)
+```
+
+`todo` is `manual` (withdrawal without token: check it, refund in Mollie, shorten or revoke the token with `tokens revoke`) or a list of `refund`, `token`, `subscription` (steps of an automatic withdrawal that failed). `done` closes the record. Watch `pdfcraft_withdrawals_open` (alert `PDFCraftOpenWithdrawals`, [observability](13-observability.md)): a refund is due within 14 days (§ 357 BGB).
+
+**Stored** (Valkey): per payment or token ID the time of receipt and the state. Open records are kept until done, closed ones for `PAID_TOKEN_RETENTION_DAYS` (at least 30). The name is only in the PDF, which is not stored.
+
+**Open legal points (check with a lawyer):** § 356a BGB asks to *send* the confirmation on a durable medium; a PDF download may not be enough, but the app sends no e-mail. Also whether the name may stay unstored, whether the token or payment ID is sufficient identification, and how refunds are booked.
+
 ## Frontend purchase page
 
 `GET /v1/checkout/offers` (public) returns `{"enabled": false}` or `{enabled, currency, offers:[{plan, days, amount, limitPerMinute}]}`. The frontend (`#/buy`, link "Buy a token") appears only when `enabled` is true. It lists the offers (optionally as subscription), sends the customer to Mollie, and after the redirect (`MOLLIE_REDIRECT_URL?order=…`) polls `GET /v1/tokens/claim` until the webhook arrived. The token is shown once with "Copy" and "Save as file" and kept in the browser (`localStorage` `pdfcraft.paidToken`); it is used instead of the free token while valid. When receipts are configured the token card lists all payments ("Receipts") and offers the newest right after a purchase or renewal; a re-entered expired token still shows them. The page also shows plan, limit and end date (`GET /v1/token`, authenticated), renews the token (`tokenId` checkout), and cancels the subscription. The page is built around one token per browser: without a stored token it shows the offers and the card "Already bought a token?"; with a stored token it shows only the token and "Renew" (with the subscription option), and a collapsed section "Buy another plan or a new token" (a newly bought token replaces the stored one; it also holds the re-entry field). If the browser data was deleted, the saved token can be entered again in the card "Already bought a token?" (checked with `GET /v1/token`, then stored again; the token cannot be recovered if it was not saved). Set `MOLLIE_REDIRECT_URL` to the app URL (`https://<your-host>/app/`).
@@ -73,7 +103,7 @@ Users without a valid purchased token see a dismissible hint on the dashboard an
 
 The texts point out that the payment provider Mollie B.V. is a European company based in Amsterdam (Netherlands, EU) and therefore subject to the GDPR; keep this statement in sync with the provider.
 
-These texts are drafts based on common German templates and the facts in this repository, **not legal advice**. Before go-live have them reviewed and check in particular: the seller (maltina.pro UG (haftungsbeschränkt), Düsseldorf; Vorneweg only supports and hosts the cluster), the VAT ID still missing in the imprint, the VAT statement ("inkl. 19 % USt."), willingness to take part in consumer arbitration, the address for the withdrawal, and the order confirmation on a durable medium (§ 312f BGB; PDFCraft collects no e-mail address, so Mollie's payment receipt or an own confirmation must cover this). The electronic withdrawal button (§ 356a BGB) is not implemented.
+These texts are drafts based on common German templates and the facts in this repository, **not legal advice**. Before go-live have them reviewed and check in particular: the seller (maltina.pro UG (haftungsbeschränkt), Düsseldorf; Vorneweg only supports and hosts the cluster), the VAT ID still missing in the imprint, the VAT statement ("inkl. 19 % USt."), willingness to take part in consumer arbitration, the address for the withdrawal, and the order confirmation on a durable medium (§ 312f BGB; PDFCraft collects no e-mail address, so Mollie's payment receipt or an own confirmation must cover this). The electronic withdrawal function is described under [Withdrawal](#withdrawal--356a-bgb).
 
 ## Enable it (checklist)
 
@@ -119,6 +149,10 @@ TOKEN=pk_...   # the claimed token
 curl localhost:3000/v1/receipts -H "x-api-key: $TOKEN"
 curl -o receipt.pdf 'localhost:3000/v1/receipts/tr_mock000001?lang=en' -H "x-api-key: $TOKEN"
 curl -XPOST localhost:9200/refund/tr_mock000001       # or /chargeback/...: the receipt is then refused
+# withdrawal (use a payment that was not refunded above); open http://.../vertrag-widerrufen/ or:
+curl localhost:3000/v1/withdrawals -H "x-api-key: $TOKEN"
+curl -XPOST localhost:3000/v1/withdrawals -H "x-api-key: $TOKEN" -H 'content-type: application/json' \
+  -d '{"paymentId":"tr_mock000001","name":"Erika Muster","lang":"de"}'
 ```
 
 `MOLLIE_API_URL` may only point to a non-https URL on loopback.
@@ -135,6 +169,7 @@ docker compose --env-file deploy/compose/mock-mollie.env --profile mock up --bui
 2. Pick an offer, tick both consent boxes and buy. You land on the mock checkout (`http://localhost:8080/mock-mollie/checkout/<id>`); "Pay" calls the webhook like Mollie and redirects back to the app, which claims and shows the token.
 3. For subscriptions tick the subscription box, pay, then press "Simulate renewal" on http://localhost:8080/mock-mollie/ (a recurring charge extends the token). Cancel in the buy page.
 4. Download the receipt under "Receipts" (the env file sets a fictitious seller). "Refund" and "Chargeback" on http://localhost:8080/mock-mollie/ make the next download fail.
+5. Withdraw on http://localhost:8080/vertrag-widerrufen/ (the token is filled in). The refund appears at the mock; `docker compose --env-file deploy/compose/mock-mollie.env --profile mock exec backend pdfcraft-backend withdrawals list` shows withdrawals without a token.
 
 Prices come from `PAID_PRICES` in the env file; `PAID_PLANS` (rate limits) can be overridden the same way. Use `docker compose ... down -v` to reset Valkey.
 

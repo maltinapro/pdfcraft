@@ -65,9 +65,24 @@ Der erste Haken bestätigt, dass Sie die AGB und die Widerrufsbelehrung gelesen 
 Der zweite Haken betrifft das Widerrufsrecht. Als Verbraucher können Sie einen Kauf normalerweise 14 Tage lang widerrufen. Mit dem Haken verlangen Sie, dass Ihr Zugang sofort startet. Dann gilt:
 
 - Ist die Leistung vollständig erbracht, verlieren Sie Ihr Widerrufsrecht.
-- Widerrufen Sie vorher, zahlen Sie einen Anteil für die Zeit, die Sie den Zugang schon hatten.
+- Widerrufen Sie vorher, bekommen Sie den vollen Betrag zurück, auch wenn Sie den Zugang schon genutzt haben.
 
 Die Einzelheiten stehen in der [Widerrufsbelehrung](/widerruf.html).
+
+### Einen Kauf widerrufen {#access-withdraw}
+
+Öffnen Sie [Vertrag widerrufen](/vertrag-widerrufen/). Den Link finden Sie auch unten auf jeder Seite und auf der Seite „Token kaufen“.
+
+1. Die Seite trägt das gespeicherte Token ein. Sonst tragen Sie es selbst ein. Dann sehen Sie die Zahlungen, deren Widerrufsfrist noch läuft.
+2. Wählen Sie die Zahlung und geben Sie Ihren Namen an.
+3. Tippen Sie auf „Widerruf bestätigen“.
+4. Sie bekommen sofort eine Eingangsbestätigung als PDF. Speichern Sie sie. Wir schicken keine E-Mail.
+
+Wir erstatten den vollen Betrag auf Ihr Zahlungsmittel. Die Laufzeit aus dieser Zahlung entfällt, und ein zugehöriges Abonnement endet. Klappt die Erstattung nicht sofort, sagt die Seite das, und wir erledigen sie selbst.
+
+Ohne Token geben Sie auf derselben Seite die Zahlungs-ID (beginnt mit `tr_`) oder den Anfang des Tokens (`pk_…`) an. Wir bearbeiten diesen Widerruf von Hand. Haben Sie beides nicht mehr, schreiben Sie an [hello@maltina.pro](mailto:hello@maltina.pro).
+
+Ihren Namen speichern wir nicht. Er steht nur in Ihrer Bestätigung.
 
 ## Ihr Token sichern {#access-save-token}
 

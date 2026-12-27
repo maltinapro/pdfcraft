@@ -151,7 +151,7 @@ Both resources need the Prometheus Operator CRDs and are **off by default**:
 | --- | --- |
 | `metrics.podMonitor.enabled` | `PodMonitor`s for the backend (`/metrics` on port `metrics.port`, default 9090) and Anubis (`metrics.anubisPort`) |
 | `metrics.serviceMonitor.enabled` | `ServiceMonitor` plus a metrics-only ClusterIP Service `<release>-backend-metrics` (alternative to the `PodMonitor`; enable only one) |
-| `metrics.prometheusRule.enabled` | `PrometheusRule` with alerts (backend down, 5xx rate, slow PDFs, saturated compile slots, Valkey errors) |
+| `metrics.prometheusRule.enabled` | `PrometheusRule` with alerts (backend down, 5xx rate, slow PDFs, saturated compile slots, Valkey errors, open withdrawals) |
 
 | `grafana.dashboards.enabled` | one `GrafanaDashboard` (Grafana Operator, `grafana.integreatly.org/v1beta1`) per file in `dashboards/*.json`: Business, Technical, Logs |
 

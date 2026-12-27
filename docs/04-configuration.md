@@ -32,7 +32,7 @@
 | `INTERNETMARKE_SANDBOX_USERNAME`, `INTERNETMARKE_SANDBOX_PASSWORD` | empty | Shared test Portokasse login; free-token users then need no login of their own |
 | `PAID_GRACE_DAYS` | `3` | Days a subscription token stays valid after the paid period end |
 | `PAID_PLANS` | `starter=30,business=100,pro=300` | Paid plans as `name=invoices_per_minute` |
-| `PAID_TOKEN_RETENTION_DAYS` | `365` | How long an expired paid token stays in Valkey so it can be renewed by id and its receipts can still be fetched |
+| `PAID_TOKEN_RETENTION_DAYS` | `365` | How long an expired paid token stays in Valkey so it can be renewed by id and its receipts can still be fetched; closed [withdrawal](12-paid-tokens-mollie.md#withdrawal--356a-bgb) records are kept as long (at least 30 days) |
 | `BULK_MAX_INVOICES` | `100` | Upper bound for documents in one bulk request (all plans) |
 | `BULK_MAX_BY_PLAN` | `free=5,starter=25,business=100,pro=100` | Documents per bulk request by plan (`name=count`); unlisted plans use `BULK_MAX_INVOICES`. A bulk request costs one rate-limit unit per document, so keep it at or below the plan's per-minute limit |
 | `MAX_CONCURRENT_COMPILES` | CPU count | Simultaneous Typst compilations across all endpoints; further requests wait |
