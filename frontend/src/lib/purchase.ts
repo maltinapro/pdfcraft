@@ -5,11 +5,12 @@ import {
   requestWithPaidToken,
   resetPaidRejection,
   savePaidToken,
+  sendWithPaidToken,
   type PaidToken,
 } from './api'
 import { useSyncExternalStore } from 'react'
 import { fetchWithTimeout, SHORT_TIMEOUT_MS } from './fetchTimeout'
-import { tr } from '@maltinapro/pdfcraft-editor'
+import { downloadBlob, tr } from '@maltinapro/pdfcraft-editor'
 
 export interface Offer {
   plan: string
@@ -23,6 +24,8 @@ export interface Offers {
   enabled: boolean
   currency: string
   offers: Offer[]
+  /** VAT rate in percent contained in the prices; only set while the server issues receipts. */
+  vatRate?: number
 }
 
 export interface TokenInfo {
@@ -79,7 +82,7 @@ export async function fetchOffers(): Promise<Offers> {
     if (!response.ok) return { enabled: false, currency: 'EUR', offers: [] }
     const offers = (await response.json()) as Partial<Offers>
     return offers.enabled && offers.offers?.length
-      ? { enabled: true, currency: offers.currency ?? 'EUR', offers: offers.offers }
+      ? { enabled: true, currency: offers.currency ?? 'EUR', offers: offers.offers, vatRate: offers.vatRate }
       : { enabled: false, currency: 'EUR', offers: [] }
   } catch {
     return { enabled: false, currency: 'EUR', offers: [] }
@@ -167,6 +170,24 @@ export async function cancelSubscription(): Promise<void> {
   const paid = loadPaidToken()
   if (!paid) return
   await requestWithPaidToken('POST', '/v1/subscription/cancel', paid.token)
+}
+
+export interface ReceiptEntry {
+  paymentId: string
+  /** Day of the payment in Germany (`YYYY-MM-DD`); `null` if the payment had no date. */
+  date: string | null
+}
+
+/** Payments of a purchased token that have a receipt, newest first (also for an expired token). */
+export async function fetchReceipts(token: string): Promise<ReceiptEntry[]> {
+  return (await requestWithPaidToken<{ receipts: ReceiptEntry[] }>('GET', '/v1/receipts', token, 'receipt')).receipts
+}
+
+/** Saves the receipt of one payment as a PDF file; the server renders it for every download. */
+export async function downloadReceipt(token: string, paymentId: string): Promise<void> {
+  const path = `/v1/receipts/${encodeURIComponent(paymentId)}?lang=${tr('de', 'en')}`
+  const response = await sendWithPaidToken('GET', path, token, 'receipt')
+  downloadBlob(await response.blob(), `${tr('beleg', 'receipt')}-${paymentId}.pdf`)
 }
 
 const NO_OFFERS: Offers = { enabled: false, currency: 'EUR', offers: [] }
