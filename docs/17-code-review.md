@@ -59,7 +59,7 @@ D-06 is done (dependency table in `docs/10`), as are the client-errors docs (`do
 | --- | --- | --- | --- |
 | `assets/app-*.js` | 373.96 | 116.63 | fail above **390 kB** (see T-06) |
 | `assets/app-*.css` | 65.22 | 11.88 | fail above +10 % (71.7 kB) |
-| `assets/landing-*.css` | 23.03 | 5.07 | fail above +10 % (25.3 kB); there is no landing JS |
+| `assets/landing-*.css` | 23.03 | 5.07 | fail above 27.8 kB: original +10 % limit (25.3 kB) plus 2.5 kB for Fontsource Inter 6's expanded Unicode ranges; there is no landing JS |
 | `assets/pdf-*.js` (lazy: preview, viewer) | 500.13 | 152.68 | fail above +10 % (550.1 kB) |
 | `assets/pdf.worker.min-*.js` (lazy) | 1,327.59 | – | not budgeted (vendor file) |
 | `assets/swaggerReference-*.js` + `.css` (lazy, `/api/`) | 1,507.82 + 191.88 | 423.22 + 27.83 | not budgeted (loaded on click) |
