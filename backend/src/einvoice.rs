@@ -435,7 +435,7 @@ pub fn payment_data(raw: &Settings, reference: &str, gross: i128, due: (i32, u32
         && (bic.is_empty() || bic_valid(&bic));
     let qr_amount = (1..=99_999_999_999)
         .contains(&gross)
-        .then(|| gross as f64 / 100.0);
+        .then_some(gross as f64 / 100.0);
     json!({
         "sum": format!("{}{NBSP}€", money(gross)),
         "dueDate": german_date(due),
