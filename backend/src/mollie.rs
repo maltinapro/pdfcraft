@@ -14,8 +14,9 @@
 //!   token's end to now + the interval + `PAID_GRACE_DAYS`.
 //! * The new plain token is handed over (once, plus a ten minute grace period) through `GET /v1/tokens/claim?order=…`.
 //!
-//! Nothing but the token (hashed), its plan and its end date is stored by PDFCraft; no
-//! customer, company or payment data (Mollie keeps the payment and the customer).
+//! Besides the token (hashed), its plan and its end date, PDFCraft stores only the ids and dates
+//! of the token's payments (for the receipts, see `receipt.rs`); no customer, company or other
+//! payment data (Mollie keeps the payment and the customer).
 
 use crate::config;
 use crate::store::{self, Client, Kind};
@@ -41,7 +42,7 @@ const PAYMENT_PREFIX: &str = "pdfcraft:mollie:payment:";
 const TOKEN_PREFIX: &str = "pdfcraft:mollie:token:";
 const SUBSCRIBED_PREFIX: &str = "pdfcraft:mollie:subscribed:";
 const SUBSCRIPTION_OF_PREFIX: &str = "pdfcraft:mollie:sub-of:";
-const PRODUCT: &str = "pdfcraft-token";
+pub(crate) const PRODUCT: &str = "pdfcraft-token";
 const DAY: u64 = 86_400;
 
 fn disabled() -> ApiError {
@@ -71,7 +72,7 @@ fn bad(details: &str) -> ApiError {
     ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "invalid_payment", details)
 }
 
-fn upstream(details: &str) -> ApiError {
+pub(crate) fn upstream(details: &str) -> ApiError {
     ApiError::new(StatusCode::BAD_GATEWAY, "payment_upstream_error", details)
 }
 
@@ -83,12 +84,12 @@ fn not_configured(what: &str) -> ApiError {
     )
 }
 
-fn str_at<'a>(v: &'a Value, path: &[&str]) -> Option<&'a str> {
+pub(crate) fn str_at<'a>(v: &'a Value, path: &[&str]) -> Option<&'a str> {
     path.iter().try_fold(v, |acc, k| acc.get(*k))?.as_str()
 }
 
 /// Mollie returns metadata as sent; numbers may come back as numbers or strings.
-fn days_at(v: &Value, path: &[&str]) -> Option<u64> {
+pub(crate) fn days_at(v: &Value, path: &[&str]) -> Option<u64> {
     let value = path.iter().try_fold(v, |acc, k| acc.get(*k))?;
     value
         .as_u64()
@@ -111,11 +112,11 @@ fn ymd(ts: u64) -> String {
 }
 
 /// Mollie ids (`cst_…`, `sub_…`) go into URL paths, so only plain characters are allowed.
-fn valid_ref(id: &str) -> bool {
+pub(crate) fn valid_ref(id: &str) -> bool {
     (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-fn valid_payment_id(id: &str) -> bool {
+pub(crate) fn valid_payment_id(id: &str) -> bool {
     id.strip_prefix("tr_").is_some_and(|rest| {
         (1..=60).contains(&rest.len()) && rest.bytes().all(|b| b.is_ascii_alphanumeric())
     })
@@ -131,7 +132,7 @@ fn payment_id(body: &[u8]) -> Option<String> {
 static HTTP: OnceLock<reqwest::Client> = OnceLock::new();
 
 /// Calls the Mollie API; returns the status and the JSON body (`Null` if it has none).
-async fn call(
+pub(crate) async fn call(
     method: Method,
     path: &str,
     body: Option<Value>,
@@ -186,7 +187,7 @@ async fn call(
 }
 
 /// Like `call`, but every answer except 2xx is an error.
-async fn call_ok(
+pub(crate) async fn call_ok(
     method: Method,
     path: &str,
     body: Option<Value>,
@@ -279,6 +280,10 @@ pub async fn checkout(
     let order = store::random_hex(16);
     let mut metadata =
         json!({ "product": PRODUCT, "plan": plan, "days": req.days, "order": order });
+    if let Some(seller) = &cfg.receipt {
+        // Kept with the payment, so a later rate change does not alter old receipts
+        metadata["vat_rate"] = json!(seller.vat_rate);
+    }
     if let Some(id) = &req.token_id {
         metadata["token_id"] = json!(id);
     }
@@ -333,7 +338,12 @@ pub async fn offers() -> Response {
                 Some(json!({ "plan": p.plan, "days": p.days, "amount": p.amount, "limitPerMinute": limit }))
             })
             .collect();
-        json!({ "enabled": !offers.is_empty(), "currency": cfg.paid_currency, "offers": offers })
+        let mut body = json!({ "enabled": !offers.is_empty(), "currency": cfg.paid_currency, "offers": offers });
+        // Present = receipts are offered (and the prices include this VAT rate)
+        if let Some(seller) = &cfg.receipt {
+            body["vatRate"] = json!(seller.vat_rate);
+        }
+        body
     } else {
         json!({ "enabled": false })
     };
@@ -380,6 +390,7 @@ async fn apply_purchase(
 ) -> Result<(), ApiError> {
     let token_id = if let Some(token_id) = str_at(payment, &["metadata", "token_id"]) {
         // Renewal of an existing token by its id; the payment is confirmed by Mollie
+        remember_payment(token_id, payment, payment_id).await?;
         match store::extend_paid_token(token_id, days * DAY).await {
             Ok(Some(until)) => {
                 tracing::info!(
@@ -404,6 +415,7 @@ async fn apply_purchase(
             .await
             .map_err(|_| store_unavailable())?;
         tracing::info!(event = "token_created", token_id = %created.id, token_kind = "paid", token_plan = plan);
+        remember_payment(&created.id, payment, payment_id).await?;
         let claim = json!({ "token": created.token, "expiresAt": created.valid_until, "plan": plan, "limitPerMinute": limit });
         store::put(
             &format!("{CLAIM_PREFIX}{order}"),
@@ -417,6 +429,21 @@ async fn apply_purchase(
     // The subscription step may need the id on a later webhook call
     store::put(&format!("{TOKEN_PREFIX}{payment_id}"), &token_id, 30 * DAY)
         .await
+        .map_err(|_| store_unavailable())
+}
+
+/// Stores id and date of a paid payment with the token. Called before the token is handed over or
+/// extended, so that the receipt is there as soon as the buyer can see the result.
+async fn remember_payment(
+    token_id: &str,
+    payment: &Value,
+    payment_id: &str,
+) -> Result<(), ApiError> {
+    let paid_at = str_at(payment, &["paidAt"]).unwrap_or("");
+    // An unknown token is reported by the step that extends it
+    store::add_payment(token_id, payment_id, paid_at)
+        .await
+        .map(|_| ())
         .map_err(|_| store_unavailable())
 }
 
@@ -449,14 +476,22 @@ async fn start_subscription(
     {
         return Ok(());
     }
-    let body = json!({
+    let mut body = json!({
         "amount": { "currency": cfg.paid_currency, "value": price.amount },
         "interval": format!("{days} days"),
         "startDate": ymd(store::now() + days * DAY),
         "description": format!("digitalrechnung.jetzt {plan}, {days} days"),
         "webhookUrl": format!("{public}/v1/mollie/webhook"),
-        "metadata": { "product": PRODUCT, "token_id": token_id, "days": days },
+        "metadata": { "product": PRODUCT, "token_id": token_id, "days": days, "plan": plan },
     });
+    // The receipts of the later charges show the rate agreed at checkout
+    let vat_rate = payment
+        .pointer("/metadata/vat_rate")
+        .cloned()
+        .or_else(|| cfg.receipt.as_ref().map(|s| json!(s.vat_rate)));
+    if let Some(vat_rate) = vat_rate {
+        body["metadata"]["vat_rate"] = vat_rate;
+    }
     let path = format!("/customers/{customer_id}/subscriptions");
     match call_ok(
         Method::POST,
@@ -504,14 +539,19 @@ async fn renewal_paid(payment: &Value, payment_id: &str) -> Result<(), ApiError>
     {
         return Ok(());
     }
-    let result = extend_for_subscription(customer_id, subscription_id).await;
+    let result = extend_for_subscription(payment, payment_id, customer_id, subscription_id).await;
     if result.is_err() {
         let _ = store::delete_key(&marker).await;
     }
     result
 }
 
-async fn extend_for_subscription(customer_id: &str, subscription_id: &str) -> Result<(), ApiError> {
+async fn extend_for_subscription(
+    payment: &Value,
+    payment_id: &str,
+    customer_id: &str,
+    subscription_id: &str,
+) -> Result<(), ApiError> {
     let subscription = call_ok(
         Method::GET,
         &format!("/customers/{customer_id}/subscriptions/{subscription_id}"),
@@ -526,6 +566,7 @@ async fn extend_for_subscription(customer_id: &str, subscription_id: &str) -> Re
         .ok_or_else(|| bad("subscription metadata.token_id missing"))?;
     let days = days_at(&subscription, &["metadata", "days"])
         .ok_or_else(|| bad("subscription metadata.days missing"))?;
+    remember_payment(token_id, payment, payment_id).await?;
     let until = store::now() + (days + config::get().paid_grace_days) * DAY;
     match store::extend_paid_token_to(token_id, until).await {
         Ok(Some(until)) => {

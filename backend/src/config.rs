@@ -20,6 +20,10 @@
 //! | `PAID_CURRENCY` | `EUR` | Currency of `PAID_PRICES` |
 //!
 //! Purchases are active only if `PAID_TOKENS_ENABLED=true` and `MOLLIE_API_KEY`, `PUBLIC_URL`, `MOLLIE_REDIRECT_URL` and `PAID_PRICES` are all set (`Config::mollie_enabled`).
+//! Receipts (§ 33 UStDV, `GET /v1/receipts`) additionally need `RECEIPT_SELLER_NAME`, `_STREET`, `_CITY` and `RECEIPT_VAT_RATE`.
+//! | `RECEIPT_SELLER_NAME` / `_STREET` / `_CITY` | – | Seller printed on receipts, e.g. `Example GmbH` / `Main Street 1` / `12345 Town` |
+//! | `RECEIPT_VAT_RATE` | – | VAT rate in percent (whole number) included in the prices, e.g. `19` |
+//! | `RECEIPT_SELLER_VAT_ID` / `_TAX_NR` | – | Optional VAT ID or tax number printed on receipts |
 //! | `PAID_GRACE_DAYS` | `3` | Extra days after a paid subscription period before the token expires |
 //! | `PAID_TOKEN_RETENTION_DAYS` | `365` | How long an expired paid token stays in Valkey (renewable by its id) |
 //! | `INTERNETMARKE_ENABLED` | `false` | Feature flag: buy Deutsche Post stamps with the user's own Portokasse (`/v1/postage/*`) |
@@ -60,6 +64,7 @@ pub struct Config {
     pub paid_prices: Vec<Price>,
     pub paid_currency: String,
     pub paid_grace_days: u64,
+    pub receipt: Option<ReceiptSeller>,
     pub internetmarke_enabled: bool,
     pub internetmarke_client_id: Option<String>,
     pub internetmarke_client_secret: Option<String>,
@@ -120,6 +125,39 @@ pub struct Price {
     pub plan: String,
     pub days: u64,
     pub amount: String,
+}
+
+/// Seller data and VAT rate of the receipts; configuration, so other installations never issue
+/// receipts in somebody else's name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReceiptSeller {
+    pub name: String,
+    pub street: String,
+    pub city: String,
+    /// VAT rate in percent that the gross prices include.
+    pub vat_rate: u32,
+    pub vat_id: Option<String>,
+    pub tax_nr: Option<String>,
+}
+
+/// `None` unless name, street, city and a VAT rate of 1..=100 percent are all set.
+fn receipt_seller(var: impl Fn(&str) -> Option<String>) -> Option<ReceiptSeller> {
+    let get = |name: &str| {
+        var(name)
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    Some(ReceiptSeller {
+        name: get("RECEIPT_SELLER_NAME")?,
+        street: get("RECEIPT_SELLER_STREET")?,
+        city: get("RECEIPT_SELLER_CITY")?,
+        vat_rate: get("RECEIPT_VAT_RATE")?
+            .parse()
+            .ok()
+            .filter(|r| (1..=100).contains(r))?,
+        vat_id: get("RECEIPT_SELLER_VAT_ID"),
+        tax_nr: get("RECEIPT_SELLER_TAX_NR"),
+    })
 }
 
 fn parse_prices(raw: &str) -> Vec<Price> {
@@ -198,6 +236,7 @@ impl Config {
             paid_currency: env_opt("PAID_CURRENCY")
                 .map_or_else(|| "EUR".into(), |c| c.trim().to_ascii_uppercase()),
             paid_grace_days: env_parse("PAID_GRACE_DAYS", 3u64),
+            receipt: receipt_seller(env_opt),
             internetmarke_enabled: env_parse("INTERNETMARKE_ENABLED", false),
             internetmarke_client_id: std::env::var("INTERNETMARKE_CLIENT_ID")
                 .ok()
@@ -240,6 +279,11 @@ impl Config {
             && self.public_url.is_some()
             && self.mollie_redirect_url.is_some()
             && !self.paid_prices.is_empty()
+    }
+
+    /// Receipts are offered only with purchases and with configured seller data and VAT rate.
+    pub fn receipts_enabled(&self) -> bool {
+        self.mollie_enabled() && self.receipt.is_some()
     }
 
     pub fn price(&self, plan: &str, days: u64) -> Option<&Price> {
@@ -301,6 +345,34 @@ mod tests {
         assert_eq!(cfg.bulk_max("starter"), 25);
         assert_eq!(cfg.bulk_max("business"), 40);
         assert_eq!(cfg.bulk_max("pro"), 40);
+    }
+
+    #[test]
+    fn receipts_need_the_complete_seller_data_and_a_vat_rate() {
+        let all = |name: &str| {
+            Some(match name {
+                "RECEIPT_VAT_RATE" => " 19 ".to_string(),
+                other => format!("{other} value"),
+            })
+        };
+        assert_eq!(receipt_seller(all).unwrap().vat_rate, 19);
+        for missing in [
+            "RECEIPT_SELLER_NAME",
+            "RECEIPT_SELLER_STREET",
+            "RECEIPT_SELLER_CITY",
+            "RECEIPT_VAT_RATE",
+        ] {
+            assert_eq!(receipt_seller(|n| all(n).filter(|_| n != missing)), None);
+        }
+        for rate in ["0", "101", "19.0", "x", " "] {
+            let var = |n: &str| match n {
+                "RECEIPT_VAT_RATE" => Some(rate.to_string()),
+                n => all(n),
+            };
+            assert_eq!(receipt_seller(var), None, "{rate}");
+        }
+        let optional = |n: &str| all(n).filter(|_| !n.ends_with("_ID") && !n.ends_with("_NR"));
+        assert_eq!(receipt_seller(optional).unwrap().vat_id, None);
     }
 
     #[test]

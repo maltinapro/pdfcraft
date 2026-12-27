@@ -100,6 +100,11 @@ pub fn router() -> Router {
             post(crate::mollie::cancel_subscription),
         )
         .layer(middleware::from_fn(auth));
+    // Receipts also accept an expired purchased token (within its retention), unlike everything else
+    let receipts = Router::new()
+        .route("/receipts", get(crate::receipt::list))
+        .route("/receipts/{paymentId}", get(crate::receipt::pdf))
+        .layer(middleware::from_fn(crate::receipt::auth));
     // Free tokens are issued against an Anubis pass instead of a token
     // Purchases (Mollie): only answer while `Config::mollie_enabled`
     Router::new()
@@ -114,9 +119,10 @@ pub fn router() -> Router {
         .route("/mollie/webhook", post(crate::mollie::webhook))
         .route("/tokens/claim", get(crate::mollie::claim))
         .merge(protected)
+        .merge(receipts)
 }
 
-fn presented_key(req: &Request) -> Option<String> {
+pub(crate) fn presented_key(req: &Request) -> Option<String> {
     let headers = req.headers();
     if let Some(value) = headers
         .get(header::AUTHORIZATION)
@@ -133,7 +139,7 @@ fn presented_key(req: &Request) -> Option<String> {
         .map(|v| v.trim().to_string())
 }
 
-fn store_unavailable() -> ApiError {
+pub(crate) fn store_unavailable() -> ApiError {
     ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
         "store_unavailable",
@@ -141,7 +147,7 @@ fn store_unavailable() -> ApiError {
     )
 }
 
-fn unauthorized(details: &'static str) -> Response {
+pub(crate) fn unauthorized(details: &'static str) -> Response {
     let mut resp = ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", details).into_response();
     resp.headers_mut()
         .insert(header::WWW_AUTHENTICATE, "Bearer".parse().unwrap());

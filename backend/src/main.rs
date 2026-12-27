@@ -13,6 +13,7 @@ mod metrics;
 mod mollie;
 mod openapi;
 mod postage;
+mod receipt;
 mod report;
 mod service_tokens;
 mod signature;

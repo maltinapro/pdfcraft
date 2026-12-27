@@ -124,7 +124,7 @@ fn parse_entry(item: &str) -> Option<Entry> {
     entry(date.trim(), None, percent / 100.0, "BASE_RATES").ok()
 }
 
-fn iso(day: i64) -> String {
+pub(crate) fn iso(day: i64) -> String {
     // inverse of `days` (Howard Hinnant's civil_from_days)
     let z = day + 719_468;
     let era = z.div_euclid(146_097);
