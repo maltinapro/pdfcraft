@@ -44,6 +44,12 @@ const SUBSCRIBED_PREFIX: &str = "pdfcraft:mollie:subscribed:";
 const SUBSCRIPTION_OF_PREFIX: &str = "pdfcraft:mollie:sub-of:";
 pub(crate) const PRODUCT: &str = "pdfcraft-token";
 const DAY: u64 = 86_400;
+/// How long a payment is remembered as handled.
+const HANDLED_SECS: u64 = 30 * DAY;
+/// Only payments this fresh change a token. The webhook needs no login and Mollie calls it again for
+/// refunds and chargebacks, so this must stay below `HANDLED_SECS`, or an old payment would count
+/// twice. Mollie retries a failed call for about a day.
+const APPLY_WINDOW_SECS: i64 = 14 * DAY as i64;
 
 fn disabled() -> ApiError {
     ApiError::new(
@@ -361,7 +367,7 @@ async fn purchase_paid(payment: &Value, payment_id: &str) -> Result<(), ApiError
 
     // Handle every payment once, even if Mollie calls the webhook repeatedly
     let marker = format!("{PAYMENT_PREFIX}{payment_id}");
-    if store::mark_once(&marker, 30 * DAY)
+    if store::mark_once(&marker, HANDLED_SECS)
         .await
         .map_err(|_| store_unavailable())?
     {
@@ -470,7 +476,7 @@ async fn start_subscription(
         .ok_or_else(|| bad("token of the payment is unknown"))?;
 
     let marker = format!("{SUBSCRIBED_PREFIX}{payment_id}");
-    if !store::mark_once(&marker, 30 * DAY)
+    if !store::mark_once(&marker, HANDLED_SECS)
         .await
         .map_err(|_| store_unavailable())?
     {
@@ -533,7 +539,7 @@ async fn renewal_paid(payment: &Value, payment_id: &str) -> Result<(), ApiError>
     }
 
     let marker = format!("{PAYMENT_PREFIX}{payment_id}");
-    if !store::mark_once(&marker, 30 * DAY)
+    if !store::mark_once(&marker, HANDLED_SECS)
         .await
         .map_err(|_| store_unavailable())?
     {
@@ -584,6 +590,12 @@ async fn extend_for_subscription(
     }
 }
 
+fn is_fresh(payment: &Value, now: u64) -> bool {
+    str_at(payment, &["paidAt"])
+        .and_then(crate::receipt::unix_time)
+        .is_some_and(|paid_at| (now as i64).saturating_sub(paid_at) < APPLY_WINDOW_SECS)
+}
+
 /// `POST /v1/mollie/webhook` (form body `id=tr_…`, no signature: the payment is fetched from Mollie)
 pub async fn webhook(body: Bytes) -> Result<Response, ApiError> {
     ensure_enabled()?;
@@ -608,6 +620,10 @@ pub async fn webhook(body: Bytes) -> Result<Response, ApiError> {
     }
 
     let (kind, result) = if str_at(&payment, &["status"]) != Some("paid") {
+        ("other", Ok(()))
+    } else if !is_fresh(&payment, store::now()) {
+        // Answered with 200, so Mollie does not retry
+        tracing::warn!(event = "mollie_old_payment_ignored", payment_id = %id);
         ("other", Ok(()))
     } else if str_at(&payment, &["sequenceType"]) == Some("recurring")
         && payment.get("subscriptionId").is_some()
@@ -796,6 +812,20 @@ mod tests {
         assert_eq!(ymd(951_782_400), "2000-02-29");
         assert_eq!(ymd(1_700_000_000), "2023-11-14");
         assert_eq!(ymd(1_700_000_000 + 31 * DAY), "2023-12-15");
+    }
+
+    #[test]
+    fn only_fresh_payments_change_a_token() {
+        // 2027-01-01T00:00:00Z
+        let now = 1_798_761_600;
+        let paid = |at: &str| json!({ "status": "paid", "paidAt": at });
+        assert!(is_fresh(&paid("2026-12-31T23:00:00+00:00"), now));
+        assert!(is_fresh(&paid("2026-12-18T00:00:01+00:00"), now));
+        assert!(!is_fresh(&paid("2026-12-18T00:00:00+00:00"), now));
+        assert!(!is_fresh(&paid("2026-11-01T00:00:00+00:00"), now));
+        assert!(!is_fresh(&paid("yesterday"), now));
+        assert!(!is_fresh(&json!({ "status": "paid" }), now));
+        const { assert!(APPLY_WINDOW_SECS < HANDLED_SECS as i64) };
     }
 
     #[test]

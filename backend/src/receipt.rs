@@ -273,8 +273,8 @@ fn included_vat(gross: i64, rate: u32) -> i64 {
     (2 * gross * rate + whole) / (2 * whole)
 }
 
-/// Calendar date in Germany (CET / CEST) of an ISO 8601 time such as `2026-12-31T23:30:00+00:00`.
-fn german_day(iso: &str) -> Option<(i32, u32, u32)> {
+/// Unix seconds of an ISO 8601 time such as `2026-12-31T23:30:00+00:00`.
+pub(crate) fn unix_time(iso: &str) -> Option<i64> {
     let (date, time) = iso.split_once('T')?;
     let two = |s: &str| {
         s.parse::<i64>()
@@ -298,7 +298,12 @@ fn german_day(iso: &str) -> Option<(i32, u32, u32)> {
         let (hours, minutes) = zone.get(1..)?.split_once(':')?;
         sign * (two(hours)? * 3600 + two(minutes)? * 60)
     };
-    let utc = crate::interest::days(valid_date(date)?) * DAY + seconds - offset;
+    Some(crate::interest::days(valid_date(date)?) * DAY + seconds - offset)
+}
+
+/// Calendar date in Germany (CET / CEST) of such a time.
+fn german_day(iso: &str) -> Option<(i32, u32, u32)> {
+    let utc = unix_time(iso)?;
     let day_of = |ts: i64| valid_date(&crate::interest::iso(ts.div_euclid(DAY)));
     let year = day_of(utc)?.0;
     // Summer time: from the last Sunday of March to the last Sunday of October, 01:00 UTC
