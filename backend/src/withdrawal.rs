@@ -302,7 +302,7 @@ fn status_text(outcome: &Outcome, lang: Lang) -> String {
                 })
                 .unwrap_or_default();
             let mut text = match lang {
-                Lang::De => format!("Die Erstattung des vollen Betrags{amount} auf Ihr ursprüngliches Zahlungsmittel ist veranlasst."),
+                Lang::De => format!("Die Erstattung des vollen Betrags{amount} auf dein ursprüngliches Zahlungsmittel ist veranlasst."),
                 Lang::En => format!("The refund of the full amount{amount} to your original payment method has been started."),
             };
             if *complete {
@@ -315,13 +315,13 @@ fn status_text(outcome: &Outcome, lang: Lang) -> String {
         }
         Outcome::Open => lang
             .pick(
-                "Ihr Widerruf ist erfasst. Die Erstattung des vollen Betrags ist noch offen. Wir erledigen sie, Sie müssen nichts weiter tun.",
+                "Dein Widerruf ist erfasst. Die Erstattung des vollen Betrags ist noch offen. Wir erledigen sie, du musst nichts weiter tun.",
                 "Your withdrawal is recorded. The refund of the full amount is still open. We will take care of it; you do not have to do anything else.",
             )
             .to_string(),
         Outcome::Manual => lang
             .pick(
-                "Ihr Widerruf ist erfasst. Wir prüfen ihn und erstatten den vollen Betrag auf das ursprüngliche Zahlungsmittel. Sie müssen nichts weiter tun.",
+                "Dein Widerruf ist erfasst. Wir prüfen ihn und erstatten den vollen Betrag auf das ursprüngliche Zahlungsmittel. Du musst nichts weiter tun.",
                 "Your withdrawal is recorded. We will check it and refund the full amount to the original payment method. You do not have to do anything else.",
             )
             .to_string(),
@@ -869,7 +869,7 @@ mod tests {
         };
         assert_eq!(
             status_text(&refunded, Lang::De),
-            "Die Erstattung des vollen Betrags von 2,90\u{a0}€ auf Ihr ursprüngliches Zahlungsmittel ist veranlasst. Die Laufzeit aus dieser Zahlung ist beendet."
+            "Die Erstattung des vollen Betrags von 2,90\u{a0}€ auf dein ursprüngliches Zahlungsmittel ist veranlasst. Die Laufzeit aus dieser Zahlung ist beendet."
         );
         assert_eq!(
             declaration("Erika", "tr_abc", Some((2026, 12, 1)), Lang::En),

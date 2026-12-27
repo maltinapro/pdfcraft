@@ -6,9 +6,10 @@ bots:
     path_regex: ^/v1/
     action: ALLOW
 
-  # Landing page, legal pages and static assets stay open (also for search engines).
+  # Landing page, legal pages and static assets stay open (also for search engines). The
+  # withdrawal function (§ 356a BGB) must always be reachable without a challenge.
   - name: public-pages
-    path_regex: ^/($|index\.html$|impressum\.html$|datenschutz\.html$|assets/|favicon|robots\.txt$|sitemap\.xml$)
+    path_regex: ^/($|index\.html$|impressum\.html$|datenschutz\.html$|widerruf\.html$|vertrag-widerrufen(/|$)|en/withdraw(/|$)|assets/|static-theme\.js$|favicon|robots\.txt$|sitemap\.xml$)
     action: ALLOW
 
   # The user manual (German /handbuch/, English /en/manual/) stays open, so search engines can

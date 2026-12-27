@@ -60,6 +60,7 @@ export function MorePage({ unsaved }: Props) {
           <a href="/datenschutz.html">{tr('Datenschutz', 'Privacy')}</a>
           <a href="/agb.html">{tr('Nutzungsbedingungen', 'Terms')}</a>
           <a href="/widerruf.html">{tr('Widerruf', 'Withdrawal')}</a>
+          <a className="withdraw-link" href={tr('/vertrag-widerrufen/', '/en/withdraw/')}>{tr('Vertrag widerrufen', 'Withdraw from contract')}</a>
         </nav>
       </main>
     </div>
