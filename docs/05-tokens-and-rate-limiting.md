@@ -18,7 +18,7 @@ Nothing else is stored: no company names, no invoice data, no e-mail addresses.
 
 | Key | Content | Expiry |
 | --- | --- | --- |
-| `pdfcraft:token:<id>` | hash: `h` (SHA-256 of the secret), `kind`, `plan`, `limit`, `until` (unix seconds) | free: at `until`. Paid: `until` + `PAID_TOKEN_RETENTION_DAYS` (default 365) |
+| `pdfcraft:token:<id>` | hash: `h` (SHA-256 of the secret), `kind`, `plan`, `limit`, `until` (unix seconds); paid tokens also `r:<Mollie payment id>` = payment date, one per payment ([receipts](12-paid-tokens-mollie.md#receipts--33-ustdv)) | free: at `until`. Paid: `until` + `PAID_TOKEN_RETENTION_DAYS` (default 365) |
 | `pdfcraft:tokens` | set of token ids (index for `tokens list` and the `tokens_active` metric; stale ids are removed lazily) | – |
 | `pdfcraft:rl:<id>` | rate-limit bucket (`tokens`, `ts`) | 120 s of inactivity |
 

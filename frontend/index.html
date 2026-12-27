@@ -250,6 +250,7 @@
             </p>
             <ul>
               <li>Keine Wasserzeichen</li>
+              <li>Rechnung (PDF) zu jeder Zahlung zum Herunterladen</li>
               <li>Höhere Limits, auch für die REST-API</li>
               <li>Abos kündigst du jederzeit selbst</li>
             </ul>
@@ -258,8 +259,8 @@
         <p>
           <strong>Wir speichern keine Kundendaten und wollen das auch nicht.</strong>
           Rechnungsdaten werden nur für die Erzeugung des PDFs verarbeitet und danach verworfen;
-          gespeichert wird allein der Token selbst (nur als unlesbarer Prüfwert) mit seinem Limit
-          und seiner Laufzeit. Das folgt den Prinzipien von
+          gespeichert wird vom Token nur ein unlesbarer Prüfwert mit seinem Limit und seiner Laufzeit, bei
+          gekauften Tokens dazu ID und Datum der Zahlungen für den Beleg. Das folgt den Prinzipien von
           <a href="https://vorneweg.org/">vorneweg.org</a>, auf deren Infrastruktur der Service läuft.
         </p>
       </section>
@@ -312,6 +313,11 @@
         <h2>Neuigkeiten</h2>
         <p>Aktuelle Version: <strong>__APP_VERSION__</strong></p>
         <ul class="news">
+          <li>
+            <strong>Rechnung zu jeder Token-Zahlung</strong>: Für Kauf, Verlängerung und Abo-Abbuchung lädst du auf
+            der Seite „Token kaufen“ eine Kleinbetragsrechnung nach § 33 UStDV als PDF herunter – ohne Benutzerkonto
+            und ohne Angaben zu deiner Person. Dafür wird dein Token benötigt, also sichere es.
+          </li>
           <li>
             <strong>Wir sind live</strong>: digitalrechnung.jetzt ist kein Demo-System mehr. Die maltina.pro UG
             (haftungsbeschränkt) ist im Handelsregister eingetragen (Amtsgericht Düsseldorf, HRB 115580), und du kannst
