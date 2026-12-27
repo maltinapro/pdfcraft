@@ -226,11 +226,15 @@ async function requestPreviewPdf(path: string, payload: unknown, signal?: AbortS
   return { blob: await response.blob(), zones }
 }
 
-/** Calls an endpoint with the purchased token only (no fallback to a free token). */
-export async function requestWithPaidToken<T>(method: 'GET' | 'POST', path: string, token: string): Promise<T> {
+/** Calls an endpoint with the purchased token only (no fallback to a free token); returns the successful response. */
+export async function sendWithPaidToken(method: 'GET' | 'POST', path: string, token: string, kind = 'invoice'): Promise<Response> {
   const response = await send(method, path, token)
-  if (!response.ok) throw await apiError(response, 'invoice')
-  return response.json() as Promise<T>
+  if (!response.ok) throw await apiError(response, kind)
+  return response
+}
+
+export async function requestWithPaidToken<T>(method: 'GET' | 'POST', path: string, token: string, kind?: string): Promise<T> {
+  return (await sendWithPaidToken(method, path, token, kind)).json() as Promise<T>
 }
 
 /** Forget that the purchased token was rejected (after a purchase or renewal). */

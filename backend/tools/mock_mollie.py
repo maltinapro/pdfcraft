@@ -14,10 +14,12 @@ Backend settings to use it:
 
 Browser: the `checkoutUrl` of `POST /v1/checkout` points to a fake checkout page of this mock (buttons "Pay"
 and "Cancel", then it redirects back like Mollie); `GET /` lists payments and subscriptions with a "renew"
-button. Or by hand, after `POST /v1/checkout`:
+button and, for paid payments, "Refund" and "Chargeback" buttons. Or by hand, after `POST /v1/checkout`:
 
     curl -X POST http://127.0.0.1:9200/pay/<payment id>             # marks it paid, calls the webhook
     curl -X POST http://127.0.0.1:9200/renew/<subscription id>      # a recurring charge, calls the webhook
+    curl -X POST http://127.0.0.1:9200/refund/<payment id>?amount=1.00      # default: the full amount
+    curl -X POST http://127.0.0.1:9200/chargeback/<payment id>?amount=1.00
 
 The mock follows the documented request/response shapes (payments, customers, subscriptions) and
 keeps everything in memory. The webhook is called like Mollie does: `POST id=tr_…` (form), no signature.
@@ -26,7 +28,9 @@ import html
 import json
 import os
 import sys
+import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 payments, customers, subscriptions = {}, {}, {}
@@ -39,6 +43,11 @@ PAGE = "<!doctype html><meta charset=utf-8><meta name=viewport content='width=de
 def new_id(prefix):
     counter["n"] += 1
     return f"{prefix}_mock{counter['n']:06d}"
+
+
+def mark_paid(payment):
+    payment["status"] = "paid"
+    payment["paidAt"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def call_webhook(url, payment_id):
@@ -101,8 +110,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def index_page(self):
         e = html.escape
+        def actions(p):
+            if p["status"] != "paid":
+                return ""
+            return "".join(
+                f" <form method=post action='{PUBLIC}/{action}/{e(p['id'])}?back=1' style='display:inline'><button>{label}</button></form>"
+                for action, label, field in (("refund", "Refund", "amountRefunded"), ("chargeback", "Chargeback", "amountChargedBack"))
+                if field not in p
+            )
+
         rows = "".join(
-            f"<li>{e(p['id'])}: {e(p['status'])}, {e(p['sequenceType'])}, {e(p['amount']['value'])} {e(p['amount']['currency'])}</li>"
+            f"<li>{e(p['id'])}: {e(p['status'])}, {e(p['sequenceType'])}, {e(p['amount']['value'])} {e(p['amount']['currency'])}"
+            f"{', refunded' if 'amountRefunded' in p else ''}{', charged back' if 'amountChargedBack' in p else ''}{actions(p)}</li>"
             for p in payments.values()
         ) or "<li>none yet</li>"
         subs = "".join(
@@ -150,11 +169,14 @@ class Handler(BaseHTTPRequestHandler):
         if parts[0] == "checkout" and len(parts) == 3 and parts[1] in payments and parts[2] in ("pay", "cancel"):
             payment = payments[parts[1]]
             if payment["status"] == "open":
-                payment["status"] = "paid" if parts[2] == "pay" else "canceled"
+                if parts[2] == "pay":
+                    mark_paid(payment)
+                else:
+                    payment["status"] = "canceled"
                 if parts[2] == "pay":
                     call_webhook(payment["webhookUrl"], payment["id"])
             return self.redirect(payment["redirectUrl"])
-        if parts[0] in ("pay", "renew"):
+        if parts[0] in ("pay", "renew", "refund", "chargeback"):
             return self.local(parts)
         if not self.authorized():
             return
@@ -189,17 +211,31 @@ class Handler(BaseHTTPRequestHandler):
     def local(self, parts):
         if parts[0] == "pay" and parts[1] in payments:
             payment = payments[parts[1]]
-            payment["status"] = "paid"
+            mark_paid(payment)
             return self.reply(200, {"webhook": call_webhook(payment["webhookUrl"], payment["id"])})
+        if parts[0] in ("refund", "chargeback") and parts[1] in payments:
+            payment = payments[parts[1]]
+            if payment["status"] != "paid":
+                return self.reply(409, {"detail": "payment is not paid"})
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            field = "amountRefunded" if parts[0] == "refund" else "amountChargedBack"
+            payment[field] = {"currency": payment["amount"]["currency"], "value": query.get("amount", [payment["amount"]["value"]])[0]}
+            # Mollie also calls the webhook of the payment after a refund or chargeback
+            result = {"webhook": call_webhook(payment["webhookUrl"], payment["id"])}
+            if "back" in query:
+                return self.redirect(PUBLIC + "/")
+            return self.reply(200, result)
         if parts[0] == "renew" and parts[1] in subscriptions:
             sub = subscriptions[parts[1]]
             if sub["status"] != "active":
                 return self.reply(409, {"detail": "subscription is canceled"})
             pid = new_id("tr")
             payments[pid] = {
-                "resource": "payment", "id": pid, "status": "paid", "mode": "test", "sequenceType": "recurring",
+                "resource": "payment", "id": pid, "mode": "test", "sequenceType": "recurring",
                 "customerId": sub["customerId"], "subscriptionId": sub["id"], "amount": sub["amount"],
+                "webhookUrl": sub["webhookUrl"],
             }
+            mark_paid(payments[pid])
             result = {"payment": pid, "webhook": call_webhook(sub["webhookUrl"], pid)}
             if "back=1" in self.path:
                 return self.redirect(PUBLIC + "/")

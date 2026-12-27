@@ -60,7 +60,7 @@ pdfcraft/
 │       │   ├── masterData.ts         # Saved recipients and articles (`localStorage` key `pdfcraft.masterData`, `masterDataVersion` 1), strict parser, merge/seed helpers
 │       │   ├── einvoice/             # E-invoice viewer: extract.ts (PDF/XML -> XML), xml.ts, parse.ts (CII + UBL -> view model), check.ts (plausibility checks), format.ts, testdata/
 │       │   └── api.ts                # free token handling + requestPdf() / requestDocument()
-│       └── template/                 # layout.typ (shared layout + design tokens) + invoice/credit-note/offer/order/delivery-note/letter/dunning/report.typ
+│       └── template/                 # layout.typ (shared layout + design tokens) + invoice/credit-note/offer/order/delivery-note/letter/dunning/report.typ, receipt.typ (receipts of token payments)
 │
 └── backend/                          # Rust (Axum + typst-as-lib + typst-pdf + minijinja)
     ├── Cargo.toml
@@ -73,6 +73,7 @@ pdfcraft/
     ├── src/report.rs                 # report type (`report`): typed tables, groups, subtotals, totals in fixed point, limits
     ├── src/dunning.rs                # dunning letter (`dunning` type): invoices, fees, interest, totals in cents, audit record
     ├── src/interest.rs               # § 288 BGB default interest: day-exact split over base-rate periods (table `src/data/base-rates.json`, env `BASE_RATES`)
+    ├── src/receipt.rs                # receipts of token payments (§ 33 UStDV): /v1/receipts, rendered on demand from the Mollie payment, nothing stored
     ├── src/internetmarke.rs          # Deutsche Post stamps (optional): /v1/postage/* (products, stamps, bulk, recover), test API for free tokens, nothing stored
     ├── src/postage.rs                # stamp PNG validation and 1:1 sizing for the templates
     ├── src/store.rs                  # tokens + rate limit (Valkey), `tokens` CLI

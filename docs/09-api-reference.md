@@ -4,7 +4,7 @@ See also: [Tokens and Rate Limiting](05-tokens-and-rate-limiting.md) for key man
 
 ## OpenAPI specification
 
-[`openapi.yaml`](openapi.yaml) (OpenAPI 3.1) describes `POST /v1/invoices`, `/v1/invoices/bulk`, `/v1/documents`, `/v1/documents/bulk`, `GET /v1/token`, `GET /v1/version`, the `X-Pdfcraft-Version` header, the two ways to send the token (`Authorization: Bearer <token>` or `X-API-Key`), `Retry-After` on `429`/`503` and the error envelope with its codes. The purchase, Mollie webhook, free-token and postage endpoints are not part of it yet. Use it to generate a client (for example with [OpenAPI Generator](https://openapi-generator.tech/)) or to try requests.
+[`openapi.yaml`](openapi.yaml) (OpenAPI 3.1) describes `POST /v1/invoices`, `/v1/invoices/bulk`, `/v1/documents`, `/v1/documents/bulk`, `GET /v1/token`, `GET /v1/version`, the `X-Pdfcraft-Version` header, the two ways to send the token (`Authorization: Bearer <token>` or `X-API-Key`), `Retry-After` on `429`/`503` and the error envelope with its codes. The purchase, receipt, Mollie webhook, free-token and postage endpoints are not part of it yet. Use it to generate a client (for example with [OpenAPI Generator](https://openapi-generator.tech/)) or to try requests.
 
 - **Interactive reference:** the frontend build publishes the spec as `/api/openapi.yaml` and renders it with a self-hosted Swagger UI at `/api/` (no external requests; with `docker compose up --build` at http://localhost:8080/api/, with `npm run dev` at http://localhost:5173/api/). "Try it out" sends the requests to the host that serves the page.
 - **Quickstart:** `curl -X POST https://digitalrechnung.jetzt/v1/invoices -H 'Authorization: Bearer YOUR_TOKEN' -H 'content-type: application/json' --data @pdfcraft-config.json -o invoice.pdf` (examples below).
@@ -24,6 +24,7 @@ See also: [Tokens and Rate Limiting](05-tokens-and-rate-limiting.md) for key man
 | `GET /v1/version` | none | Version, git commit, Typst version and template hashes of the running backend, see [Version information](#version-information) |
 | `GET /v1/token` | any token | Kind (`free`, `paid`, `service`), plan, limit, end date (`null` for service tokens) and `subscription` flag of the calling token |
 | `POST /v1/subscription/cancel` | purchased token | Cancels the Mollie subscription of the token (stays valid until its end) |
+| `GET /v1/receipts`, `GET /v1/receipts/{paymentId}` | purchased token (also expired) | Payments of the token and their receipts as PDF, see [Receipts](#receipts) |
 | `POST /v1/invoices` | token | One invoice → PDF |
 | `POST /v1/invoices/bulk` | token | Many invoices → ZIP of PDFs |
 | `POST /v1/documents/bulk` | token | Many documents of one type → ZIP of PDFs |
@@ -86,6 +87,31 @@ Issues a free token (`pf_…`) to a browser that solved the Anubis challenge. No
 `GET /v1/token` answers `{ kind, id, plan, limitPerMinute, bulkMax, expiresAt, subscription }` (`bulkMax` = documents per bulk request). `POST /v1/subscription/cancel` answers `{ "cancelled": true }`, `404 no_subscription` if none runs, `502 payment_upstream_error` if Mollie fails.
 
 `POST /v1/checkout` takes `{ "plan", "days", "subscription"?, "tokenId"?, "locale"? }` and answers `200 { "checkoutUrl", "order" }`; redirect the customer to `checkoutUrl`. Errors: `400 unknown_offer` (not in `PAID_PRICES`), `400 unknown_token` (`tokenId` does not exist), `503 mollie_not_configured`, `502 payment_upstream_error`. Details: [Purchased Tokens (Mollie)](12-paid-tokens-mollie.md).
+
+`GET /v1/checkout/offers` answers `{ enabled, currency, offers: [{ plan, days, amount, limitPerMinute }] }`, plus `vatRate` (percent, contained in the prices) when receipts are configured.
+
+## Receipts
+
+A small-amount invoice (§ 33 UStDV) for every payment of a purchased token: first purchase, renewal and subscription charge. Both endpoints take the purchased token, also after it expired (as long as it is retained, `PAID_TOKEN_RETENTION_DAYS`); such a token can do nothing else. They answer `404 not_found` unless receipts are configured (see [Configuration](04-configuration.md)).
+
+`GET /v1/receipts` (no rate-limit cost) lists the payments, newest first:
+
+```json
+{ "receipts": [{ "paymentId": "tr_WDqYK6vllg", "paidAt": "2026-12-27T10:00:00+00:00", "date": "2026-12-27" }] }
+```
+
+`date` is the day of the payment in Germany.
+
+`GET /v1/receipts/{paymentId}?lang=de|en` (default `de`, one rate-limit unit) returns the PDF with `Cache-Control: no-store`. The backend asks Mollie about the payment each time and renders the PDF; nothing is stored. The same payment and PDFCraft version give the same bytes.
+
+| Error | Meaning |
+| --- | --- |
+| `401 unauthorized` | No or unknown token |
+| `404 unknown_receipt` | Not a payment of this token (same answer for foreign and unknown ids) |
+| `409 receipt_refunded` | The payment was refunded or charged back, also partly |
+| `409 receipt_unavailable` | Not paid, not in EUR, more than 250.00 € or not a PDFCraft payment |
+| `400 invalid_request` | `lang` is not `de` or `en` |
+| `429`, `502 payment_upstream_error`, `503` | Rate limit, Mollie failed, backend busy or store unavailable |
 
 ## Postage stamps (Internetmarke)
 

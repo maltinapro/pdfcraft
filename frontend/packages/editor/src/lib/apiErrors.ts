@@ -210,6 +210,8 @@ export function friendlyApiError(status: number, code: string | undefined, detai
     case 'rate_limited':
       return tr('Zu viele Anfragen. Bitte kurz warten und es erneut versuchen.', 'Too many requests. Please wait a moment and try again.')
     case 'unauthorized':
+      if (kind === 'receipt')
+        return tr('Dieses Token ist nicht mehr gültig, seine Belege können nicht mehr abgerufen werden.', 'This token is not valid any more, its receipts can no longer be fetched.')
       return tr('Die Sitzung ist abgelaufen. Bitte die Seite neu laden.', 'Your session has expired. Please reload the page.')
     case 'server_busy':
       return tr('Der Server ist gerade ausgelastet. Bitte in ein paar Sekunden erneut versuchen.', 'The server is busy right now. Please try again in a few seconds.')
@@ -226,6 +228,12 @@ export function friendlyApiError(status: number, code: string | undefined, detai
     case 'mollie_not_configured':
     case 'payment_upstream_error':
       return tr('Der Zahlungsdienst ist gerade nicht erreichbar. Es wurde nichts berechnet. Bitte später erneut versuchen.', 'The payment service is not reachable right now. You were not charged. Please try again later.')
+    case 'receipt_refunded':
+      return tr('Diese Zahlung wurde erstattet oder zurückgebucht. Dafür gibt es keinen neuen Beleg.', 'This payment was refunded or charged back, so no new receipt is issued for it.')
+    case 'receipt_unavailable':
+      return tr('Für diese Zahlung kann kein Beleg erstellt werden.', 'No receipt can be created for this payment.')
+    case 'unknown_receipt':
+      return tr('Zu diesem Token gibt es diesen Beleg nicht.', 'There is no such receipt for this token.')
     case 'no_subscription':
       return tr('Zu diesem Token läuft kein Abonnement.', 'This token has no running subscription.')
     case 'postage_disabled':

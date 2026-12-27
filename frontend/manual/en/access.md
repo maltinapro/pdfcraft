@@ -1,10 +1,10 @@
 ---
 title: Access
-description: Free version with a watermark or bought access: buy a token, save it, renew it and cancel a subscription.
+description: Free version with a watermark or bought access: buy a token, save it, renew it and download the invoice.
 slug: access
 counterpart: zugang
 order: 11
-updated: 2026-12-14
+updated: 2026-12-27
 legal: true
 ---
 
@@ -56,7 +56,7 @@ Mollie is a European payment provider based in the Netherlands. Learn more about
 
 If the payment takes longer, for example with a bank transfer, you see "Payment not confirmed yet". Come back later and tap "Check again".
 
-We store neither names nor payment data on our servers. We only store a check value of the token, the plan and the expiry date.
+We store neither names nor bank or card details on our servers. We only store a check value of the token, the plan, the expiry date and, for each payment, its ID and date. We need these for your [invoice](#access-receipt).
 
 ### The two boxes before you buy {#access-consent}
 
@@ -80,7 +80,7 @@ If you delete your browser data or switch devices, the token is gone from the ap
 
 Use "Show" and "Hide" to show or hide the token.
 
-Treat the token like a password. Whoever knows it can use it, renew it and cancel the subscription.
+Treat the token like a password. Whoever knows it can use it, renew it, download the invoices and cancel the subscription.
 
 The token is not part of the app's backup. Save it separately.
 
@@ -141,3 +141,19 @@ After that nothing more is charged. Your token stays valid until the end of the 
 To cancel in the app, the browser needs the token. You can also cancel by e-mail to hello@maltina.pro. Never send the whole token. Give only the first few characters.
 
 The exact rules are in the [terms (AGB, German)](/agb.html).
+
+## Invoice for your payment {#access-receipt}
+
+You can download an invoice as a PDF for every payment. This applies to the first purchase, every renewal and every subscription charge. It is a small-amount invoice under § 33 UStDV (German VAT). You do not have to give a name or address for it.
+
+How to download the invoice:
+
+1. Open "More" → "Buy access".
+2. Right after a purchase or renewal, tap "Download receipt (PDF)".
+3. You find earlier payments under "Receipts". Tap "Receipt (PDF)" next to the payment.
+
+The invoice shows our name and address, the date of the payment, the service you bought, the amount with 19% VAT, a note that it is paid and the Mollie payment reference. Its language follows the language of the app. Your name, your address and your token are not on it.
+
+**Important:** You only get the invoice with your token. If you lose the token, you can no longer fetch the invoice. So download it right away and keep it.
+
+When the token has expired, you can still do this for one year. If the token is no longer stored, enter it as described under [Using the token in another browser](#access-restore). There is no new invoice for a refunded or charged back payment.

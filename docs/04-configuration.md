@@ -20,6 +20,9 @@
 | `MOLLIE_REDIRECT_URL` | empty | Success page of the customer; `?order=<id>` is appended for `GET /v1/tokens/claim` |
 | `PAID_PRICES` | empty | Offers as `plan:days=amount`, for example `starter:31=2.90,starter:365=24.00,business:31=9.90`; `POST /v1/checkout` only sells these |
 | `PAID_CURRENCY` | `EUR` | Currency of `PAID_PRICES` |
+| `RECEIPT_SELLER_NAME`, `RECEIPT_SELLER_STREET`, `RECEIPT_SELLER_CITY` | empty | Seller printed on the receipts of token payments (small-amount invoice, § 33 UStDV). Receipts are on only when purchases are active and all three plus `RECEIPT_VAT_RATE` are set ([guide](12-paid-tokens-mollie.md#receipts--33-ustdv)) |
+| `RECEIPT_VAT_RATE` | empty | VAT rate in percent (whole number, 1–100) contained in the prices, for example `19`. Written into the payment metadata at checkout |
+| `RECEIPT_SELLER_VAT_ID`, `RECEIPT_SELLER_TAX_NR` | empty | Optional VAT ID / tax number on the receipts |
 | `MOLLIE_API_URL` | `https://api.mollie.com/v2` | Override for tests (plain http only on loopback), see `backend/tools/mock_mollie.py` |
 | `INTERNETMARKE_ENABLED` | `false` | Feature flag for buying Deutsche Post stamps with the user's own Portokasse ([guide](14-internetmarke-integration.md)) |
 | `INTERNETMARKE_CLIENT_ID`, `INTERNETMARKE_CLIENT_SECRET` | empty | DHL developer portal app credentials; needed when `INTERNETMARKE_ENABLED=true` |
@@ -29,7 +32,7 @@
 | `INTERNETMARKE_SANDBOX_USERNAME`, `INTERNETMARKE_SANDBOX_PASSWORD` | empty | Shared test Portokasse login; free-token users then need no login of their own |
 | `PAID_GRACE_DAYS` | `3` | Days a subscription token stays valid after the paid period end |
 | `PAID_PLANS` | `starter=30,business=100,pro=300` | Paid plans as `name=invoices_per_minute` |
-| `PAID_TOKEN_RETENTION_DAYS` | `365` | How long an expired paid token stays in Valkey so it can be renewed by id |
+| `PAID_TOKEN_RETENTION_DAYS` | `365` | How long an expired paid token stays in Valkey so it can be renewed by id and its receipts can still be fetched |
 | `BULK_MAX_INVOICES` | `100` | Upper bound for documents in one bulk request (all plans) |
 | `BULK_MAX_BY_PLAN` | `free=5,starter=25,business=100,pro=100` | Documents per bulk request by plan (`name=count`); unlisted plans use `BULK_MAX_INVOICES`. A bulk request costs one rate-limit unit per document, so keep it at or below the plan's per-minute limit |
 | `MAX_CONCURRENT_COMPILES` | CPU count | Simultaneous Typst compilations across all endpoints; further requests wait |
@@ -68,7 +71,7 @@ The configurator offers the fonts listed in `FONTS` (`backend/src/invoice.rs` an
 
 | Variable | Used for |
 | --- | --- |
-| `CORS_ALLOWED_ORIGINS`, `PAID_TOKENS_ENABLED`, `MOLLIE_API_KEY`, `PUBLIC_URL`, `MOLLIE_REDIRECT_URL`, `MOLLIE_API_URL`, `PAID_PRICES`, `PAID_PLANS`, `SERVICE_TOKENS`, `SERVICE_TOKENS_FILE`, `INTERNETMARKE_ENABLED`, `INTERNETMARKE_CLIENT_ID`, `INTERNETMARKE_CLIENT_SECRET`, `INTERNETMARKE_SANDBOX_*`, `ANUBIS_PUBLIC_KEY_HEX` | passed through to the backend container (`VALKEY_URL` is preset to the `valkey` service) |
+| `CORS_ALLOWED_ORIGINS`, `PAID_TOKENS_ENABLED`, `MOLLIE_API_KEY`, `PUBLIC_URL`, `MOLLIE_REDIRECT_URL`, `MOLLIE_API_URL`, `PAID_PRICES`, `PAID_PLANS`, `RECEIPT_*`, `SERVICE_TOKENS`, `SERVICE_TOKENS_FILE`, `INTERNETMARKE_ENABLED`, `INTERNETMARKE_CLIENT_ID`, `INTERNETMARKE_CLIENT_SECRET`, `INTERNETMARKE_SANDBOX_*`, `ANUBIS_PUBLIC_KEY_HEX` | passed through to the backend container (`VALKEY_URL` is preset to the `valkey` service) |
 
 ## Valkey data
 

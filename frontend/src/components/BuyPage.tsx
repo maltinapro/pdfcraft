@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AppHeader } from './AppHeader'
+import { Receipts } from './Receipts'
 import { Banner, Button, Card, EmptyState } from '@maltinapro/pdfcraft-design'
 import { loadPaidToken, savePaidToken, type PaidToken } from '../lib/api'
 import { downloadBlob, friendlyError, tr, uiLocale, useLang } from '@maltinapro/pdfcraft-editor'
 import {
   cancelSubscription,
   claimToken,
+  fetchReceipts,
   fetchTokenInfo,
   loadPending,
   restoreToken,
@@ -41,11 +43,14 @@ type Collecting = 'idle' | 'waiting' | 'slow'
 /** Buy a token, renew or cancel it. Only reachable when the backend has purchases enabled. */
 export function BuyPage({ unsaved }: Props) {
   useLang()
-  const { currency, offers } = useOffers()
+  const { currency, offers, vatRate } = useOffers()
+  const receipts = vatRate !== undefined
   const [paid, setPaid] = useState<PaidToken | null>(loadPaidToken)
   const [info, setInfo] = useState<TokenInfo | null>(null)
   const [collecting, setCollecting] = useState<Collecting>(loadPending() ? 'waiting' : 'idle')
   const [fresh, setFresh] = useState(false)
+  const [renewed, setRenewed] = useState(false)
+  const [expiredToken, setExpiredToken] = useState<string | null>(null)
   const [subscription, setSubscription] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -81,6 +86,7 @@ export function BuyPage({ unsaved }: Props) {
             if (current?.expiresAt && current.expiresAt > (pending.previousEnd ?? 0)) {
               savePending(null)
               setCollecting('idle')
+              setRenewed(true)
               setMessage(tr('Zahlung erhalten – Ihr Token wurde verlängert.', 'Payment received – your token was extended.'))
               await refresh()
               return
@@ -140,14 +146,25 @@ export function BuyPage({ unsaved }: Props) {
   const restore = async () => {
     setBusy('restore')
     setMessage(null)
-    const restored = await restoreToken(entered)
+    setExpiredToken(null)
+    const candidate = entered.trim()
+    const restored = await restoreToken(candidate)
+    // An expired token cannot be used any more, but it still gives access to its receipts
+    const hasReceipts = !restored && receipts && candidate.startsWith('pk_') && (await fetchReceipts(candidate).then((list) => list.length > 0, () => false))
     setBusy(null)
+    if (hasReceipts) {
+      setExpiredToken(candidate)
+      setEntered('')
+      setMessage(tr('Dieses Token ist abgelaufen. Die Belege seiner Zahlungen können Sie weiterhin herunterladen.', 'This token has expired. You can still download the receipts of its payments.'))
+      return
+    }
     if (!restored) {
       setMessage(tr('Dieses Token ist unbekannt, abgelaufen oder widerrufen.', 'This token is unknown, expired or revoked.'))
       return
     }
     setEntered('')
     setFresh(false)
+    setRenewed(false)
     setMessage(tr('Token gespeichert. Es wird jetzt in diesem Browser verwendet.', 'Token saved. It is now used in this browser.'))
     await refresh()
   }
@@ -170,6 +187,7 @@ export function BuyPage({ unsaved }: Props) {
     setPaid(null)
     setInfo(null)
     setFresh(false)
+    setRenewed(false)
   }
 
   const expiresAt = info?.expiresAt ?? paid?.expiresAt ?? null
@@ -205,6 +223,7 @@ export function BuyPage({ unsaved }: Props) {
           {busy === 'restore' ? '…' : tr('Token eintragen', 'Use this token')}
         </Button>
       </form>
+      {expiredToken && <Receipts token={expiredToken} />}
     </>
   )
 
@@ -233,8 +252,8 @@ export function BuyPage({ unsaved }: Props) {
   const purchaseNote = (
     <p className="buy-note">
       {tr(
-        'Mit dem Klick auf den Button geben Sie ein verbindliches Angebot ab und werden zu Mollie (europäischer Zahlungsdienstleister, Sitz in den Niederlanden) weitergeleitet, danach hierher zurückgebracht. Auf unseren Servern werden weder Namen noch Zahlungsdaten gespeichert, nur das Token (als Prüfwert) mit Tarif und Ablaufdatum. Das Token wird nicht per E-Mail zugesandt: Nach der Zahlung wird es einmalig hier angezeigt, bitte sofort sichern.',
-        'Clicking the button places a binding order; you are sent to Mollie (a European payment provider based in the Netherlands) and brought back here afterwards. Our servers store no names or payment data, only the token (as a check value) with its plan and expiry date. The token is not sent by e-mail: it is shown once here after payment, so save it right away.',
+        'Mit dem Klick auf den Button geben Sie ein verbindliches Angebot ab und werden zu Mollie (europäischer Zahlungsdienstleister, Sitz in den Niederlanden) weitergeleitet, danach hierher zurückgebracht. Auf unseren Servern werden weder Namen noch Konto- oder Kartendaten gespeichert, nur das Token (als Prüfwert) mit Tarif und Ablaufdatum sowie ID und Datum seiner Zahlungen. Das Token wird nicht per E-Mail zugesandt: Nach der Zahlung wird es einmalig hier angezeigt, bitte sofort sichern.',
+        'Clicking the button places a binding order; you are sent to Mollie (a European payment provider based in the Netherlands) and brought back here afterwards. Our servers store no names, account or card data, only the token (as a check value) with its plan and expiry date and the ID and date of its payments. The token is not sent by e-mail: it is shown once here after payment, so save it right away.',
       )}
     </p>
   )
@@ -280,10 +299,10 @@ export function BuyPage({ unsaved }: Props) {
 
         <Card heading={tr('Vor dem Kauf', 'Before you buy')}>
           <p>
-            {tr(
-              'Preise in Euro, inklusive gesetzlicher Umsatzsteuer, soweit diese anfällt. Beide Kästchen sind für Kauf und Verlängerung nötig.',
-              'Prices in euro, including statutory VAT where applicable. Both boxes are required to buy or renew.',
-            )}
+            {receipts
+              ? tr(`Preise in Euro inkl. ${vatRate} % USt.`, `Prices in euro incl. ${vatRate} % VAT.`)
+              : tr('Preise in Euro, inklusive gesetzlicher Umsatzsteuer, soweit diese anfällt.', 'Prices in euro, including statutory VAT where applicable.')}{' '}
+            {tr('Beide Kästchen sind für Kauf und Verlängerung nötig.', 'Both boxes are required to buy or renew.')}
           </p>
           <label className="check-row">
             <input type="checkbox" checked={acceptTerms} onChange={(e) => setAcceptTerms(e.target.checked)} />
@@ -351,6 +370,8 @@ export function BuyPage({ unsaved }: Props) {
               )}
               <Button variant="text" onClick={forget}>{tr('Aus diesem Browser entfernen', 'Remove from this browser')}</Button>
             </div>
+            {/* The key reloads the list after a renewal */}
+            {receipts && <Receipts key={`${paid.token}:${expiresAt}`} token={paid.token} highlight={fresh || renewed} />}
             {renewOffers.length > 0 && (
               <>
                 <h2 className="buy-sub">{tr('Verlängern', 'Renew')}</h2>

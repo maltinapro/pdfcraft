@@ -2,9 +2,9 @@
 
 Purchased tokens (`pk_…`) are for productive use: higher limits (by plan), no "Entwurf" watermark, a lifetime that follows what was bought. The feature is **off** by default. Purchases are active only when **all** of `PAID_TOKENS_ENABLED=true`, `MOLLIE_API_KEY`, `PUBLIC_URL`, `MOLLIE_REDIRECT_URL` and at least one `PAID_PRICES` offer are set. If one is missing, the checkout, webhook, claim, offers and cancel endpoints answer `404` and the frontend shows no purchase page (purchased tokens are then rejected with `401`). Enable it when the product goes live.
 
-Only the token is stored by PDFCraft (SHA-256 hash of the secret, plan, limit, end date). No names, companies, e-mail addresses or payment data; Mollie keeps the payments (and an empty customer object for subscriptions). After a token ran out it stays in Valkey for `PAID_TOKEN_RETENTION_DAYS` (default 365, so customers can renew it by its id) and is then deleted by Valkey itself.
+PDFCraft stores the token (SHA-256 hash of the secret, plan, limit, end date) and, with it, the Mollie payment ID and payment date of every payment (for the [receipts](#receipts--33-ustdv)). No names, companies, e-mail addresses, account or card data; Mollie keeps the payments (and an empty customer object for subscriptions). After a token ran out it stays in Valkey for `PAID_TOKEN_RETENTION_DAYS` (default 365, so customers can renew it by its id) and is then deleted by Valkey itself.
 
-> Status: implemented and tested against a local mock of the Mollie API (`backend/tools/mock_mollie.py`: checkout, webhook, claim, renewal, subscription, duplicates). It has **not** been tested against a live Mollie account; check it in Mollie's test mode (`test_…` key) first.
+> Status: implemented and tested against a local mock of the Mollie API (`backend/tools/mock_mollie.py`: checkout, webhook, claim, renewal, subscription, duplicates, receipts, refund, chargeback). It has **not** been tested against a live Mollie account; check it in Mollie's test mode (`test_…` key) first.
 
 ## Flow
 
@@ -17,8 +17,8 @@ Customer pays on Mollie ──> Mollie ── POST /v1/mollie/webhook (id=tr_…
 Customer lands on MOLLIE_REDIRECT_URL?order=… ── GET /v1/tokens/claim?order=… ──> token (once)
 ```
 
-1. `POST /v1/checkout` accepts only offers from `PAID_PRICES` (`plan:days=amount`, for example `starter:31=2.90`). It creates a Mollie payment with the metadata `plan`, `days`, `order` (a random secret for the claim) and optionally `token_id`, and returns Mollie's `checkoutUrl`. Redirect the customer there. The endpoint is public (no token) so that customers with an expired token can renew; put a rate limit in front of it (Ingress) if it is reachable from the internet.
-2. Mollie calls `POST /v1/mollie/webhook` with only `id=tr_…`; there is **no signature**. The backend therefore never trusts the request itself: it fetches the payment from the Mollie API and acts only on `status=paid` and the metadata written by the checkout. Unknown payments and payments without PDFCraft metadata are ignored. Every payment is handled once; repeated calls are harmless. If handling fails the backend answers with an error and Mollie retries.
+1. `POST /v1/checkout` accepts only offers from `PAID_PRICES` (`plan:days=amount`, for example `starter:31=2.90`). It creates a Mollie payment with the metadata `plan`, `days`, `order` (a random secret for the claim), `vat_rate` (when receipts are configured) and optionally `token_id`, and returns Mollie's `checkoutUrl`. Redirect the customer there. The endpoint is public (no token) so that customers with an expired token can renew; put a rate limit in front of it (Ingress) if it is reachable from the internet.
+2. Mollie calls `POST /v1/mollie/webhook` with only `id=tr_…`; there is **no signature**. The backend therefore never trusts the request itself: it fetches the payment from the Mollie API and acts only on `status=paid` and the metadata written by the checkout. Unknown payments and payments without PDFCraft metadata are ignored. Every payment is handled once; repeated calls are harmless. If handling fails the backend answers with an error and Mollie retries. Only payments paid within the last 14 days change a token (the "handled" marker is kept for 30 days, so an old payment can never count twice, e.g. when someone repeats the call or Mollie calls again for a late refund). An older payment is answered with `200` and logged as `mollie_old_payment_ignored`; if it was really never applied (webhook unreachable for two weeks), create or extend the token by hand (see below).
 3. The plain token exists only at this moment. It is kept for 24 hours under the `order` id (a slow bank transfer can take a while) and handed out by `GET /v1/tokens/claim?order=…`: once, and for ten more minutes after the first read (so a reload before the browser saved it does not lose the token), then never again (`{token, expiresAt, plan, limitPerMinute}`). Your success page (`MOLLIE_REDIRECT_URL`, Mollie sends the customer there; `?order=<id>` is appended) calls it and shows the token. The order id is the secret; do not log it.
 
 ## Renewal
@@ -27,7 +27,7 @@ Customer lands on MOLLIE_REDIRECT_URL?order=… ── GET /v1/tokens/claim?orde
 
 ## Subscriptions
 
-`POST /v1/checkout` with `"subscription": true` creates an empty Mollie customer and a *first* payment (`sequenceType=first`), which gives the mandate. After that payment is paid and the token is created, the backend creates a Mollie subscription that charges the same amount every `days` days, starting `days` days later. The subscription metadata keeps the token id (no customer data). Each paid `recurring` charge arrives at the webhook; the backend reads the token id from the subscription and moves the token's end to **now + `days` + `PAID_GRACE_DAYS`** (default 3). The grace period covers late payments and retries. If a charge fails, the token simply runs out after the grace period. Customers cancel in the frontend (**Buy a token** page, authenticated with their token) or via `POST /v1/subscription/cancel`; the backend then deletes the Mollie subscription (the id is kept in Valkey as `pdfcraft:mollie:sub-of:<token id>`, no customer data). The token stays valid until its end. You can also cancel in the Mollie dashboard.
+`POST /v1/checkout` with `"subscription": true` creates an empty Mollie customer and a *first* payment (`sequenceType=first`), which gives the mandate. After that payment is paid and the token is created, the backend creates a Mollie subscription that charges the same amount every `days` days, starting `days` days later. The subscription metadata keeps the token id, plan, days and VAT rate (no customer data). Each paid `recurring` charge arrives at the webhook; the backend reads the token id from the subscription and moves the token's end to **now + `days` + `PAID_GRACE_DAYS`** (default 3). The grace period covers late payments and retries. If a charge fails, the token simply runs out after the grace period. Customers cancel in the frontend (**Buy a token** page, authenticated with their token) or via `POST /v1/subscription/cancel`; the backend then deletes the Mollie subscription (the id is kept in Valkey as `pdfcraft:mollie:sub-of:<token id>`, no customer data). The token stays valid until its end. You can also cancel in the Mollie dashboard.
 
 Plans and limits are server config (`PAID_PLANS=starter=30,business=100,pro=300`, invoices per minute), not part of the request.
 
@@ -45,19 +45,35 @@ Prices are pure configuration (`PAID_PRICES`, `PAID_PLANS`); no code change is n
 
 There is no day pass: the free token covers trying it out, and Mollie's fees (a fixed amount plus a percentage) make very small one-off payments unattractive. The `pro` plan is defined in `PAID_PLANS` but not sold. A running subscription keeps the amount it was created with (the Mollie subscription holds it, see the terms, item 5); one-off renewals pay the price valid at that time, so raising the prices later does not affect existing subscribers. The subscription interval is sent to Mollie as `<days> days`. Mollie's API allows up to one year (`365 days`, per the `interval` field description of the official SDK), so the yearly offer also works as a subscription; longer terms would be rejected.
 
+## Receipts (§ 33 UStDV)
+
+Every paid payment (first purchase, renewal, subscription charge) has a small-amount invoice as a PDF, without user account, customer data or e-mail. PDFCraft renders it itself (`backend/src/receipt.rs`, `frontend/src/template/receipt.typ` on the shared `layout.typ`); it is not a document type of `/v1/documents`. API: [Receipts](09-api-reference.md#receipts).
+
+**Switch it on:** purchases must be active, plus `RECEIPT_SELLER_NAME`, `RECEIPT_SELLER_STREET`, `RECEIPT_SELLER_CITY` and `RECEIPT_VAT_RATE` (optional `RECEIPT_SELLER_VAT_ID`, `RECEIPT_SELLER_TAX_NR`). Without them the feature is off, so another installation never issues receipts in someone else's name. In Kubernetes set them in `backend.env`.
+
+**Content:** title "Rechnung" with "Kleinbetragsrechnung nach § 33 UStDV", the seller, the date of the payment in Germany (not the download date), the service ("1 × access to digitalrechnung.jetzt, plan, days"), the gross amount with VAT rate, net and VAT (taken out of the gross amount, rounded half up: 2.90 € → 0.46 €), "paid on … via Mollie" and the payment ID. No address field, payment request or QR code; neither the `order` secret nor the token. Payments of Mollie's test mode carry a "TEST" watermark. The language follows the UI (`lang=de|en`).
+
+**Data:** the webhook records payment ID and date with the token before the token can be claimed or is extended. They are removed with the token (`PAID_TOKEN_RETENTION_DAYS` after it expired). For each download the backend fetches the payment from Mollie; amount, plan, days and VAT rate come from the payment and its metadata, so later price or rate changes do not alter old receipts (subscription charges use the subscription's metadata; a subscription created before this feature has no VAT rate, so the configured one applies). Mollie's answer can contain the payer's name and account (`details`); they are never read, stored, logged or printed. No receipt is stored or cached.
+
+**Limits:** `status=paid`, PDFCraft payment, EUR, at most 250.00 €; refunded or charged back payments (`amountRefunded` / `amountChargedBack`, also partial) get no new receipt. Payments handled before this feature was deployed are not listed.
+
+**Bookkeeping (outside the app):** PDFCraft keeps no copies. § 14b UStG requires a duplicate of every invoice for 8 years. Whether being able to reproduce it from Mollie's records is enough (as section 14b.1 of the UStAE allows for small-amount invoices from cash register systems) must be confirmed by the tax advisor; keep a Mollie export with payment ID, date, amount and description in any case. There is no operator command to re-create a receipt for a lost token.
+
+**Confirm before switching it on:** regular VAT of 19 % (not § 19 UStG; VAT shown without being owed is owed under § 14c UStG); customers abroad (without customer data their country is unknown, so consider restricting the offer to Germany); duplicate and retention (above); how refunds and withdrawals are booked. The receipt is not the contract confirmation of § 312f BGB.
+
 ## Frontend purchase page
 
-`GET /v1/checkout/offers` (public) returns `{"enabled": false}` or `{enabled, currency, offers:[{plan, days, amount, limitPerMinute}]}`. The frontend (`#/buy`, link "Buy a token") appears only when `enabled` is true. It lists the offers (optionally as subscription), sends the customer to Mollie, and after the redirect (`MOLLIE_REDIRECT_URL?order=…`) polls `GET /v1/tokens/claim` until the webhook arrived. The token is shown once with "Copy" and "Save as file" and kept in the browser (`localStorage` `pdfcraft.paidToken`); it is used instead of the free token while valid. The page also shows plan, limit and end date (`GET /v1/token`, authenticated), renews the token (`tokenId` checkout), and cancels the subscription. The page is built around one token per browser: without a stored token it shows the offers and the card "Already bought a token?"; with a stored token it shows only the token and "Renew" (with the subscription option), and a collapsed section "Buy another plan or a new token" (a newly bought token replaces the stored one; it also holds the re-entry field). If the browser data was deleted, the saved token can be entered again in the card "Already bought a token?" (checked with `GET /v1/token`, then stored again; the token cannot be recovered if it was not saved). Set `MOLLIE_REDIRECT_URL` to the app URL (`https://<your-host>/app/`).
+`GET /v1/checkout/offers` (public) returns `{"enabled": false}` or `{enabled, currency, offers:[{plan, days, amount, limitPerMinute}]}`. The frontend (`#/buy`, link "Buy a token") appears only when `enabled` is true. It lists the offers (optionally as subscription), sends the customer to Mollie, and after the redirect (`MOLLIE_REDIRECT_URL?order=…`) polls `GET /v1/tokens/claim` until the webhook arrived. The token is shown once with "Copy" and "Save as file" and kept in the browser (`localStorage` `pdfcraft.paidToken`); it is used instead of the free token while valid. When receipts are configured the token card lists all payments ("Receipts") and offers the newest right after a purchase or renewal; a re-entered expired token still shows them. The page also shows plan, limit and end date (`GET /v1/token`, authenticated), renews the token (`tokenId` checkout), and cancels the subscription. The page is built around one token per browser: without a stored token it shows the offers and the card "Already bought a token?"; with a stored token it shows only the token and "Renew" (with the subscription option), and a collapsed section "Buy another plan or a new token" (a newly bought token replaces the stored one; it also holds the re-entry field). If the browser data was deleted, the saved token can be entered again in the card "Already bought a token?" (checked with `GET /v1/token`, then stored again; the token cannot be recovered if it was not saved). Set `MOLLIE_REDIRECT_URL` to the app URL (`https://<your-host>/app/`).
 
 Users without a valid purchased token see a dismissible hint on the dashboard and in the editor ("Free version: PDFs carry the Draft watermark. Buy a token …") that links to `#/buy`; it is only shown when purchases are enabled (`FreeVersionHint.tsx`).
 
 ## Legal texts
 
-`frontend/agb.html` (terms), `frontend/widerruf.html` (withdrawal policy with the model form) and the Mollie section of `frontend/datenschutz.html` belong to the shop; they are linked in the landing page footer and on the purchase page. The purchase page requires two checkboxes (accept terms; request immediate start and acknowledge the loss of the withdrawal right) and labels the buttons "Zahlungspflichtig kaufen/verlängern" (§ 312j BGB button solution). The terms (items 3 and 6) and the purchase page state that no e-mail with the order confirmation or the token is sent: the token is shown once after payment and must be saved at once. The cancel button on the purchase page serves as the cancellation button (§ 312k BGB).
+`frontend/agb.html` (terms), `frontend/widerruf.html` (withdrawal policy with the model form) and the Mollie section of `frontend/datenschutz.html` belong to the shop; they are linked in the landing page footer and on the purchase page. The purchase page requires two checkboxes (accept terms; request immediate start and acknowledge the loss of the withdrawal right) and labels the buttons "Zahlungspflichtig kaufen/verlängern" (§ 312j BGB button solution). The terms (item 3) also describe the receipt, the privacy policy the stored payment IDs. The terms (items 3 and 6) and the purchase page state that no e-mail with the order confirmation or the token is sent: the token is shown once after payment and must be saved at once. The cancel button on the purchase page serves as the cancellation button (§ 312k BGB).
 
 The texts point out that the payment provider Mollie B.V. is a European company based in Amsterdam (Netherlands, EU) and therefore subject to the GDPR; keep this statement in sync with the provider.
 
-These texts are drafts based on common German templates and the facts in this repository, **not legal advice**. Before go-live have them reviewed and check in particular: the seller (maltina.pro UG (haftungsbeschränkt) i. G., Düsseldorf; Vorneweg only supports and hosts the cluster), the missing imprint details (managing director, register data once entered, VAT ID), VAT wording (small-business rule or not), willingness to take part in consumer arbitration, the address for the withdrawal, and the order confirmation on a durable medium (§ 312f BGB; PDFCraft collects no e-mail address, so Mollie's payment receipt or an own confirmation must cover this).
+These texts are drafts based on common German templates and the facts in this repository, **not legal advice**. Before go-live have them reviewed and check in particular: the seller (maltina.pro UG (haftungsbeschränkt), Düsseldorf; Vorneweg only supports and hosts the cluster), the VAT ID still missing in the imprint, the VAT statement ("inkl. 19 % USt."), willingness to take part in consumer arbitration, the address for the withdrawal, and the order confirmation on a durable medium (§ 312f BGB; PDFCraft collects no e-mail address, so Mollie's payment receipt or an own confirmation must cover this). The electronic withdrawal button (§ 356a BGB) is not implemented.
 
 ## Enable it (checklist)
 
@@ -72,6 +88,9 @@ These texts are drafts based on common German templates and the facts in this re
    PAID_PRICES=starter:31=2.90,starter:365=24.00
    PAID_PLANS=starter=30,business=100,pro=300
    PAID_GRACE_DAYS=3
+   # receipts (optional, see above)
+   RECEIPT_SELLER_NAME="..."  RECEIPT_SELLER_STREET="..."  RECEIPT_SELLER_CITY="..."
+   RECEIPT_VAT_RATE=19
    ```
 3. Try it with a public URL (Mollie cannot call `localhost`; use a tunnel such as `cloudflared` or `ngrok` for `PUBLIC_URL`) and a Mollie test payment.
 4. Switch to the live API key (`live_…`) and update the privacy policy/landing page text if needed.
@@ -95,6 +114,11 @@ curl -XPOST localhost:9200/pay/tr_mock000001   # "pays" and calls the webhook
 curl 'localhost:3000/v1/tokens/claim?order=<order>'   # token; again within 10 minutes the same, then 404
 # subscription: checkout with "subscription":true, pay it, then
 curl -XPOST localhost:9200/renew/<subscription id>    # a recurring charge extends the token
+# receipts: also export RECEIPT_SELLER_NAME/_STREET/_CITY and RECEIPT_VAT_RATE=19 before cargo run
+TOKEN=pk_...   # the claimed token
+curl localhost:3000/v1/receipts -H "x-api-key: $TOKEN"
+curl -o receipt.pdf 'localhost:3000/v1/receipts/tr_mock000001?lang=en' -H "x-api-key: $TOKEN"
+curl -XPOST localhost:9200/refund/tr_mock000001       # or /chargeback/...: the receipt is then refused
 ```
 
 `MOLLIE_API_URL` may only point to a non-https URL on loopback.
@@ -110,6 +134,7 @@ docker compose --env-file deploy/compose/mock-mollie.env --profile mock up --bui
 1. Open http://localhost:8080/app/ and click "Buy a token" (the link only appears when Mollie is enabled).
 2. Pick an offer, tick both consent boxes and buy. You land on the mock checkout (`http://localhost:8080/mock-mollie/checkout/<id>`); "Pay" calls the webhook like Mollie and redirects back to the app, which claims and shows the token.
 3. For subscriptions tick the subscription box, pay, then press "Simulate renewal" on http://localhost:8080/mock-mollie/ (a recurring charge extends the token). Cancel in the buy page.
+4. Download the receipt under "Receipts" (the env file sets a fictitious seller). "Refund" and "Chargeback" on http://localhost:8080/mock-mollie/ make the next download fail.
 
 Prices come from `PAID_PRICES` in the env file; `PAID_PLANS` (rate limits) can be overridden the same way. Use `docker compose ... down -v` to reset Valkey.
 

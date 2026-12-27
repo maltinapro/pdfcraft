@@ -1,10 +1,10 @@
 ---
 title: Zugang
-description: Kostenlose Version mit Wasserzeichen oder gekaufter Zugang: Token kaufen, sichern, verlängern, Abonnement kündigen.
+description: Kostenlose Version mit Wasserzeichen oder gekaufter Zugang: Token kaufen, sichern, verlängern, Rechnung herunterladen.
 slug: zugang
 counterpart: access
 order: 11
-updated: 2026-12-14
+updated: 2026-12-27
 legal: true
 ---
 
@@ -56,7 +56,7 @@ Mollie ist ein europäischer Zahlungsdienstleister mit Sitz in den Niederlanden.
 
 Dauert die Zahlung länger, zum Beispiel bei einer Überweisung, sehen Sie „Zahlung noch nicht bestätigt“. Kommen Sie später zurück und tippen Sie auf „Erneut prüfen“.
 
-Wir speichern auf unseren Servern weder Namen noch Zahlungsdaten. Wir speichern nur einen Prüfwert des Tokens, den Tarif und das Ablaufdatum.
+Wir speichern auf unseren Servern weder Namen noch Konto- oder Kartendaten. Wir speichern nur einen Prüfwert des Tokens, den Tarif, das Ablaufdatum und zu jeder Zahlung ihre ID und ihr Datum. Die brauchen wir für Ihre [Rechnung](#access-receipt).
 
 ### Die zwei Haken vor dem Kauf {#access-consent}
 
@@ -80,7 +80,7 @@ Löschen Sie die Browserdaten oder wechseln Sie das Gerät, ist das Token in der
 
 Mit „Anzeigen“ und „Verbergen“ blenden Sie das Token ein und aus.
 
-Behandeln Sie das Token wie ein Passwort. Wer es kennt, kann es nutzen, verlängern und das Abonnement kündigen.
+Behandeln Sie das Token wie ein Passwort. Wer es kennt, kann es nutzen, verlängern, die Rechnungen abrufen und das Abonnement kündigen.
 
 Das Token ist nicht Teil der Sicherung der App. Sichern Sie es extra.
 
@@ -141,3 +141,19 @@ Danach bucht niemand mehr etwas ab. Ihr Token bleibt bis zum Ende der bezahlten 
 Für die Kündigung in der App braucht der Browser das Token. Sie können auch per E-Mail an hello@maltina.pro kündigen. Schicken Sie dabei nie das ganze Token. Nennen Sie nur die ersten Zeichen.
 
 Die genauen Regeln stehen in den [AGB](/agb.html).
+
+## Rechnung zu Ihrer Zahlung {#access-receipt}
+
+Zu jeder Zahlung können Sie eine Rechnung als PDF herunterladen. Das gilt für den ersten Kauf, jede Verlängerung und jede Abbuchung eines Abonnements. Es ist eine Kleinbetragsrechnung nach § 33 UStDV. Dafür müssen Sie weder Namen noch Anschrift angeben.
+
+So laden Sie die Rechnung herunter:
+
+1. Öffnen Sie „Mehr“ → „Zugang kaufen“.
+2. Direkt nach einem Kauf oder einer Verlängerung tippen Sie auf „Beleg herunterladen (PDF)“.
+3. Frühere Zahlungen finden Sie unter „Belege“. Tippen Sie bei der Zahlung auf „Beleg (PDF)“.
+
+Auf der Rechnung stehen unser Name und unsere Anschrift, das Datum der Zahlung, die gekaufte Leistung, der Betrag mit 19 % Umsatzsteuer, der Vermerk „Bezahlt“ und die Zahlungsreferenz von Mollie. Die Sprache richtet sich nach der Sprache der App. Ihr Name, Ihre Anschrift und Ihr Token stehen nicht darauf.
+
+**Wichtig:** Die Rechnung bekommen Sie nur mit Ihrem Token. Geht das Token verloren, können Sie die Rechnung nicht mehr abrufen. Laden Sie sie deshalb gleich herunter und heben Sie sie auf.
+
+Ist das Token abgelaufen, geht das noch ein Jahr lang. Tragen Sie es dafür wie oben unter [Das Token in einem anderen Browser nutzen](#access-restore) ein, falls es nicht mehr gespeichert ist. Für eine erstattete oder zurückgebuchte Zahlung gibt es keine neue Rechnung.

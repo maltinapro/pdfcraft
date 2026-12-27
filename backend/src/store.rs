@@ -241,6 +241,18 @@ type TokenFields = (
 
 /// `Ok(None)` for unknown, expired or malformed tokens.
 pub async fn lookup(presented: &str) -> Result<Option<Client>, Unavailable> {
+    find(presented, false).await
+}
+
+/// Like [`lookup`] for purchased tokens, but also accepts an expired token that is still within its
+/// retention period. Only for the receipts.
+pub async fn lookup_retained(presented: &str) -> Result<Option<Client>, Unavailable> {
+    Ok(find(presented, true)
+        .await?
+        .filter(|client| client.kind == Kind::Paid))
+}
+
+async fn find(presented: &str, allow_expired: bool) -> Result<Option<Client>, Unavailable> {
     let Some((kind, id, secret)) = parse_token(presented) else {
         return Ok(None);
     };
@@ -258,7 +270,7 @@ pub async fn lookup(presented: &str) -> Result<Option<Client>, Unavailable> {
     };
     let valid = ct_eq(hash.as_bytes(), hash_secret(secret).as_bytes())
         && stored_kind == kind.as_str()
-        && until > now();
+        && (allow_expired || until > now());
     // The free limit is static configuration, so changing it applies to existing tokens.
     let limit = match kind {
         Kind::Free => config::get().free_rate_limit_per_minute,
@@ -421,6 +433,58 @@ pub async fn extend_paid_token_to(id: &str, until: u64) -> Result<Option<u64>, U
         .ignore();
     pipe.query_async::<()>(&mut c).await.map_err(unavailable)?;
     Ok(Some(new_until))
+}
+
+/// Hash field of a paid token per Mollie payment: `r:<payment id>` = the payment date.
+const PAYMENT_FIELD: &str = "r:";
+const ADD_PAYMENT_SCRIPT: &str = r#"
+if redis.call('HGET', KEYS[1], 'kind') ~= 'paid' then return 0 end
+redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+return 1
+"#;
+
+/// Remembers a payment of a paid token (for its receipts). The entry is part of the token, so it has
+/// the same retention and is removed with it. `false` if there is no such paid token.
+pub async fn add_payment(id: &str, payment_id: &str, paid_at: &str) -> Result<bool, Unavailable> {
+    if parse_token(&format!("pk_{id}_00")).is_none() {
+        return Ok(false);
+    }
+    let added: i64 = redis::Script::new(ADD_PAYMENT_SCRIPT)
+        .key(format!("{TOKEN_PREFIX}{id}"))
+        .arg(format!("{PAYMENT_FIELD}{payment_id}"))
+        .arg(paid_at)
+        .invoke_async(&mut conn()?)
+        .await
+        .map_err(unavailable)?;
+    Ok(added == 1)
+}
+
+/// Payments of a token as `(payment id, payment date)`, newest first.
+pub async fn payments(id: &str) -> Result<Vec<(String, String)>, Unavailable> {
+    let fields: Vec<(String, String)> = redis::cmd("HGETALL")
+        .arg(format!("{TOKEN_PREFIX}{id}"))
+        .query_async(&mut conn()?)
+        .await
+        .map_err(unavailable)?;
+    let mut payments: Vec<(String, String)> = fields
+        .into_iter()
+        .filter_map(|(field, paid_at)| {
+            let payment_id = field.strip_prefix(PAYMENT_FIELD)?;
+            Some((payment_id.to_string(), paid_at))
+        })
+        .collect();
+    payments.sort_by(|a, b| (&b.1, &b.0).cmp(&(&a.1, &a.0)));
+    Ok(payments)
+}
+
+/// Whether `payment_id` is a payment of the token `id`.
+pub async fn has_payment(id: &str, payment_id: &str) -> Result<bool, Unavailable> {
+    redis::cmd("HEXISTS")
+        .arg(format!("{TOKEN_PREFIX}{id}"))
+        .arg(format!("{PAYMENT_FIELD}{payment_id}"))
+        .query_async(&mut conn()?)
+        .await
+        .map_err(unavailable)
 }
 
 /// Stores a short-lived value (used for one-time token hand-over after a purchase).
@@ -895,6 +959,38 @@ mod tests {
         let expired = create_token(Kind::Paid, "starter", 30, 0).await.unwrap();
         assert!(lookup(&expired.token).await.unwrap().is_none());
         assert!(paid_token_exists(&expired.id).await.unwrap());
+
+        // receipts: an expired paid token still identifies its holder, other tokens do not
+        let retained = lookup_retained(&expired.token).await.unwrap().unwrap();
+        assert_eq!(retained.id, expired.id);
+        let wrong = format!("pk_{}_{}", expired.id, "0".repeat(32));
+        assert!(lookup_retained(&wrong).await.unwrap().is_none());
+        assert!(lookup_retained(&free.token).await.unwrap().is_none());
+        assert!(
+            add_payment(&expired.id, "tr_old", "2026-01-01T10:00:00+00:00")
+                .await
+                .unwrap()
+        );
+        assert!(
+            add_payment(&expired.id, "tr_new", "2026-02-01T10:00:00+00:00")
+                .await
+                .unwrap()
+        );
+        assert!(!add_payment(&free.id, "tr_x", "").await.unwrap());
+        assert!(!add_payment("ffffffffffff", "tr_x", "").await.unwrap());
+        assert!(!paid_token_exists("ffffffffffff").await.unwrap());
+        let listed: Vec<String> = payments(&expired.id)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(payment, _)| payment)
+            .collect();
+        assert_eq!(listed, ["tr_new", "tr_old"]);
+        assert!(has_payment(&expired.id, "tr_old").await.unwrap());
+        assert!(!has_payment(&created.id, "tr_old").await.unwrap());
+        // the entries live as long as the token: revoking removes them
+        assert!(delete_token(&expired.id).await.unwrap());
+        assert!(!has_payment(&expired.id, "tr_old").await.unwrap());
 
         // the index lists created tokens and revoking removes them
         let mut seen = Vec::new();

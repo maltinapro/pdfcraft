@@ -23,6 +23,13 @@ services:
       MOLLIE_REDIRECT_URL: ${MOLLIE_REDIRECT_URL:-}
       PAID_PRICES: ${PAID_PRICES:-}
       PAID_PLANS: ${PAID_PLANS:-}
+      # Receipts of token payments (§ 33 UStDV): off until seller data and VAT rate are set
+      RECEIPT_SELLER_NAME: ${RECEIPT_SELLER_NAME:-}
+      RECEIPT_SELLER_STREET: ${RECEIPT_SELLER_STREET:-}
+      RECEIPT_SELLER_CITY: ${RECEIPT_SELLER_CITY:-}
+      RECEIPT_VAT_RATE: ${RECEIPT_VAT_RATE:-}
+      RECEIPT_SELLER_VAT_ID: ${RECEIPT_SELLER_VAT_ID:-}
+      RECEIPT_SELLER_TAX_NR: ${RECEIPT_SELLER_TAX_NR:-}
       # Static service tokens without expiry (hashed entries, see docs/05-tokens-and-rate-limiting.md)
       SERVICE_TOKENS: ${SERVICE_TOKENS:-}
       # Feature flag: buying Deutsche Post stamps with the user's own Portokasse (off by default)

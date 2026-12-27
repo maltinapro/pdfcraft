@@ -443,6 +443,10 @@ body {
 
 .buy-note { font-size: var(--type-body-m); color: var(--color-on-surface-variant); }
 
+.receipt-list { list-style: none; margin: var(--space-2) 0; padding: 0; }
+
+.receipt-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--color-outline-variant); overflow-wrap: anywhere; }
+
 .check-row input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin: 14px 0 0; accent-color: var(--color-primary); }
 
 .check-row a { color: var(--color-primary); font-weight: 600; }
