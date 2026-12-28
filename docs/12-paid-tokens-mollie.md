@@ -67,7 +67,7 @@ Consumers withdraw on `/vertrag-widerrufen/` or `/en/withdraw/` (link "Vertrag w
 
 **With the token** (normal case, automatic): the page fills in the stored token and lists its payments whose period still runs. The consumer picks one, enters the name and taps "Widerruf bestätigen". The backend then, in this order:
 
-1. removes the time this payment added from the token (a renewal or subscription charge only loses what it added, which for a charge can be less than its full period; a token without paid time left is blocked, but kept so the confirmation and receipts can still be fetched),
+1. removes the time this payment added from the token (a renewal or subscription charge only loses what it added, which for a charge can be less than its full period; time a later, not withdrawn subscription charge has paid for stays; a token without paid time left is blocked, but kept so the confirmation and receipts can still be fetched),
 2. ends the Mollie subscription the payment belongs to,
 3. refunds everything not yet returned at Mollie (with an idempotency key, so a payment is never refunded twice),
 4. returns the confirmation of receipt with date and time, which the page downloads as PDF.

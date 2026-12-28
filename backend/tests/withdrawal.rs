@@ -479,3 +479,39 @@ async fn a_client_that_goes_away_does_not_stop_the_refund() {
     }
     assert!(refunded, "the refund was not finished");
 }
+
+#[tokio::test]
+async fn withdrawing_a_renewal_keeps_what_a_later_charge_paid_for() {
+    let Some(valkey) = valkey_url() else { return };
+    let stack = start(&valkey, &[]).await;
+    let (token, _) = stack.buy(true).await;
+    let (renewal, _) = stack.pay(Some(token_id(&token)), false).await;
+    let page = stack.mock_page().await;
+    let subscription = page.split("<li>sub_").nth(1).unwrap();
+    let subscription = format!("sub_{}", subscription.split(':').next().unwrap());
+
+    // At the first charge the renewal's 31 days are still left: the charge adds only the grace days
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    stack.set_token_end(&token, now + 31 * 86_400);
+    let (_, charge) = stack
+        .send(
+            stack
+                .http
+                .post(format!("{}/renew/{subscription}", stack.mock)),
+        )
+        .await;
+    let charge = charge["payment"].as_str().unwrap();
+    let charged_to = stack.token_end(&token);
+
+    let (status, answer) = stack.withdraw(&token, &renewal).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(stack.token_end(&token), charged_to);
+    // The charge now carries that time, so withdrawing it leaves nothing
+    let (status, answer) = stack.withdraw(&token, charge).await;
+    assert_eq!(status, 200, "{answer}");
+    assert!(stack.token_end(&token) <= charged_to - 34 * 86_400 + 60);
+    assert_eq!(stack.get("/v1/token", &token).await.0, 401);
+}

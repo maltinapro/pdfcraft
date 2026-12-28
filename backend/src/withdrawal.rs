@@ -500,7 +500,8 @@ pub async fn list(Extension(client): Extension<Client>) -> Result<Response, ApiE
 }
 
 /// Removes the time the payment added from the token. A renewal or subscription charge only loses
-/// what it added; a token without paid time left (the grace days of a charge do not count) is blocked.
+/// what it added and leaves what a later charge paid for; a token without paid time left (the grace
+/// days of a charge do not count) is blocked.
 async fn shorten_token(token_id: &str, payment_id: &str, payment: &Value) -> Result<(), ApiError> {
     let recurring = str_at(payment, &["sequenceType"]) == Some("recurring");
     let secs = match store::added_term(token_id, payment_id)
@@ -523,7 +524,7 @@ async fn shorten_token(token_id: &str, payment_id: &str, payment: &Value) -> Res
     } else {
         0
     };
-    store::shorten_paid_token(token_id, secs, grace * DAY as u64)
+    store::shorten_paid_token(token_id, payment_id, secs, grace * DAY as u64)
         .await
         .map_err(unavailable)?;
     Ok(())
