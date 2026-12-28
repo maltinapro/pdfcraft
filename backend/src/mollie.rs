@@ -396,8 +396,8 @@ async fn apply_purchase(
 ) -> Result<(), ApiError> {
     let token_id = if let Some(token_id) = str_at(payment, &["metadata", "token_id"]) {
         // Renewal of an existing token by its id; the payment is confirmed by Mollie
-        remember_payment(token_id, payment, payment_id).await?;
-        match store::extend_paid_token(token_id, days * DAY).await {
+        remember_payment(token_id, payment, payment_id, 0).await?;
+        match store::extend_paid_token(token_id, days * DAY, Some(payment_id)).await {
             Ok(Some(until)) => {
                 tracing::info!(
                     event = "token_extended",
@@ -421,7 +421,7 @@ async fn apply_purchase(
             .await
             .map_err(|_| store_unavailable())?;
         tracing::info!(event = "token_created", token_id = %created.id, token_kind = "paid", token_plan = plan);
-        remember_payment(&created.id, payment, payment_id).await?;
+        remember_payment(&created.id, payment, payment_id, days * DAY).await?;
         let claim = json!({ "token": created.token, "expiresAt": created.valid_until, "plan": plan, "limitPerMinute": limit });
         store::put(
             &format!("{CLAIM_PREFIX}{order}"),
@@ -444,10 +444,11 @@ async fn remember_payment(
     token_id: &str,
     payment: &Value,
     payment_id: &str,
+    added_secs: u64,
 ) -> Result<(), ApiError> {
     let paid_at = str_at(payment, &["paidAt"]).unwrap_or("");
     // An unknown token is reported by the step that extends it
-    store::add_payment(token_id, payment_id, paid_at)
+    store::add_payment(token_id, payment_id, paid_at, added_secs)
         .await
         .map(|_| ())
         .map_err(|_| store_unavailable())
@@ -572,9 +573,9 @@ async fn extend_for_subscription(
         .ok_or_else(|| bad("subscription metadata.token_id missing"))?;
     let days = days_at(&subscription, &["metadata", "days"])
         .ok_or_else(|| bad("subscription metadata.days missing"))?;
-    remember_payment(token_id, payment, payment_id).await?;
+    remember_payment(token_id, payment, payment_id, 0).await?;
     let until = store::now() + (days + config::get().paid_grace_days) * DAY;
-    match store::extend_paid_token_to(token_id, until).await {
+    match store::extend_paid_token_to(token_id, until, Some(payment_id)).await {
         Ok(Some(until)) => {
             tracing::info!(
                 event = "token_extended",

@@ -67,12 +67,12 @@ Consumers withdraw on `/vertrag-widerrufen/` or `/en/withdraw/` (link "Vertrag w
 
 **With the token** (normal case, automatic): the page fills in the stored token and lists its payments whose period still runs. The consumer picks one, enters the name and taps "Widerruf bestätigen". The backend then, in this order:
 
-1. removes the time of this payment from the token (a renewal or subscription charge only loses its own period; a token without paid time left is blocked, but kept so the confirmation and receipts can still be fetched),
+1. removes the time this payment added from the token (a renewal or subscription charge only loses what it added, which for a charge can be less than its full period; a token without paid time left is blocked, but kept so the confirmation and receipts can still be fetched),
 2. ends the Mollie subscription the payment belongs to,
 3. refunds everything not yet returned at Mollie (with an idempotency key, so a payment is never refunded twice),
 4. returns the confirmation of receipt with date and time, which the page downloads as PDF.
 
-If a step fails (for example no Mollie balance, or a chargeback on the payment) the withdrawal stays **open** for the operator, and the page says that the refund is still outstanding. The paid webhook ignores a withdrawn payment, so a late or repeated call cannot give the time back.
+The steps also finish when the browser goes away in between. If a step fails (for example no Mollie balance, or a chargeback on the payment) the withdrawal stays **open** for the operator, and the page says that the refund is still outstanding. For a subscription charge paid before the added time was recorded, `token` is left to the operator, because the time it added is unknown. The paid webhook ignores a withdrawn payment, so a late or repeated call cannot give the time back.
 
 **Without the token** the consumer enters the payment ID (`tr_…`) or the token ID (`pk_<id>`) and the name. This is only recorded; an ID alone never refunds or blocks anything. The operator checks it (in Mollie, the description and metadata identify the payment) and refunds the full amount.
 

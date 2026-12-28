@@ -40,7 +40,7 @@ struct Stack {
 }
 
 /// Starts a mock and a backend that uses it.
-async fn start(valkey: &str, fail_refunds: bool) -> Stack {
+async fn start(valkey: &str, mock_env: &[(&str, &str)]) -> Stack {
     let (mock_port, api_port) = (free_port(), free_port());
     // Distinct ids for every run and stack, as the handled payments stay in Valkey
     static STACKS: AtomicU64 = AtomicU64::new(0);
@@ -53,10 +53,7 @@ async fn start(valkey: &str, fail_refunds: bool) -> Stack {
         .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tools/mock_mollie.py"))
         .arg(mock_port.to_string())
         .env("MOCK_MOLLIE_START", first_id.to_string())
-        .env(
-            "MOCK_MOLLIE_FAIL_REFUNDS",
-            if fail_refunds { "1" } else { "" },
-        )
+        .envs(mock_env.iter().copied())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -175,6 +172,20 @@ impl Stack {
         self.post("/v1/withdrawals/manual", None, body).await
     }
 
+    /// Sets the end of the token (stands for time that has passed).
+    fn set_token_end(&self, token: &str, until: i64) {
+        let mut c = redis::Client::open(self.valkey.as_str())
+            .unwrap()
+            .get_connection()
+            .unwrap();
+        redis::cmd("HSET")
+            .arg(format!("pdfcraft:token:{}", token_id(token)))
+            .arg("until")
+            .arg(until)
+            .query::<()>(&mut c)
+            .unwrap();
+    }
+
     /// End of the token in seconds since the epoch (from Valkey).
     fn token_end(&self, token: &str) -> i64 {
         let mut c = redis::Client::open(self.valkey.as_str())
@@ -242,7 +253,7 @@ fn valkey_url() -> Option<String> {
 #[tokio::test]
 async fn withdrawals_refund_in_full_and_keep_no_name() {
     let Some(valkey) = valkey_url() else { return };
-    let stack = start(&valkey, false).await;
+    let stack = start(&valkey, &[]).await;
     let (token, first) = stack.buy(false).await;
     let first_end = stack.token_end(&token);
 
@@ -327,7 +338,7 @@ async fn withdrawals_refund_in_full_and_keep_no_name() {
 #[tokio::test]
 async fn withdrawal_of_a_subscription_ends_it_and_the_period_is_limited() {
     let Some(valkey) = valkey_url() else { return };
-    let stack = start(&valkey, false).await;
+    let stack = start(&valkey, &[]).await;
     let (token, payment) = stack.buy(true).await;
     assert!(stack.mock_page().await.contains(": active"));
 
@@ -383,7 +394,7 @@ async fn withdrawal_of_a_subscription_ends_it_and_the_period_is_limited() {
 #[tokio::test]
 async fn a_failed_refund_stays_open_for_the_operator() {
     let Some(valkey) = valkey_url() else { return };
-    let stack = start(&valkey, true).await;
+    let stack = start(&valkey, &[("MOCK_MOLLIE_FAIL_REFUNDS", "1")]).await;
     let (token, payment) = stack.buy(false).await;
 
     let (status, answer) = stack.withdraw(&token, &payment).await;
@@ -401,4 +412,70 @@ async fn a_failed_refund_stays_open_for_the_operator() {
     assert_eq!(status, 200);
     assert_confirmation(&answer, "refunded");
     stack.assert_name_not_kept();
+}
+
+#[tokio::test]
+async fn a_subscription_charge_only_loses_the_time_it_added() {
+    let Some(valkey) = valkey_url() else { return };
+    let stack = start(&valkey, &[]).await;
+    let (token, first) = stack.buy(false).await;
+    // Renewed as a subscription while there is still time left
+    let (renewal, _) = stack.pay(Some(token_id(&token)), true).await;
+    let page = stack.mock_page().await;
+    let subscription = page.split("<li>sub_").nth(1).unwrap();
+    let subscription = format!("sub_{}", subscription.split(':').next().unwrap());
+
+    // 20 days are left when the first charge comes: it adds less than its 31 days
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let before = now + 20 * 86_400;
+    stack.set_token_end(&token, before);
+    let (status, charge) = stack
+        .send(
+            stack
+                .http
+                .post(format!("{}/renew/{subscription}", stack.mock)),
+        )
+        .await;
+    assert_eq!((status, &charge["webhook"]), (200, &json!(200)));
+    let charge = charge["payment"].as_str().unwrap();
+    assert!(![first.as_str(), renewal.as_str()].contains(&charge));
+    assert!(stack.token_end(&token) > before + 10 * 86_400);
+
+    let (status, answer) = stack.withdraw(&token, charge).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_confirmation(&answer, "refunded");
+    assert_eq!(stack.token_end(&token), before);
+    assert_eq!(stack.get("/v1/token", &token).await.0, 200);
+    stack.assert_name_not_kept();
+}
+
+#[tokio::test]
+async fn a_client_that_goes_away_does_not_stop_the_refund() {
+    let Some(valkey) = valkey_url() else { return };
+    let stack = start(&valkey, &[("MOCK_MOLLIE_REFUND_DELAY", "2")]).await;
+    let (token, payment) = stack.buy(false).await;
+    let body = json!({ "paymentId": payment, "name": NAME, "lang": "de" });
+    let aborted = stack
+        .http
+        .post(format!("{}/v1/withdrawals", stack.api))
+        .bearer_auth(&token)
+        .timeout(Duration::from_millis(500))
+        .json(&body)
+        .send()
+        .await;
+    assert!(aborted.is_err());
+
+    let mut refunded = false;
+    for _ in 0..100 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        refunded = !stack.mock_payment(&payment).await["amountRefunded"].is_null()
+            && !stack.cli(&["withdrawals", "list"]).contains(&payment);
+        if refunded {
+            break;
+        }
+    }
+    assert!(refunded, "the refund was not finished");
 }

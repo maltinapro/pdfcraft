@@ -499,18 +499,31 @@ pub async fn list(Extension(client): Extension<Client>) -> Result<Response, ApiE
         .into_response())
 }
 
-/// Removes the time of the payment from the token. A renewal or subscription charge only loses its
-/// own period; a token without paid time left (the grace days of a charge do not count) is blocked.
-async fn shorten_token(token_id: &str, payment: &Value) -> Result<(), ApiError> {
-    let metadata = crate::receipt::metadata_of(payment).await?;
-    let days = mollie::days_at(&metadata, &["days"])
-        .ok_or_else(|| mollie::upstream("the payment has no term"))?;
-    let grace = if str_at(payment, &["sequenceType"]) == Some("recurring") {
+/// Removes the time the payment added from the token. A renewal or subscription charge only loses
+/// what it added; a token without paid time left (the grace days of a charge do not count) is blocked.
+async fn shorten_token(token_id: &str, payment_id: &str, payment: &Value) -> Result<(), ApiError> {
+    let recurring = str_at(payment, &["sequenceType"]) == Some("recurring");
+    let secs = match store::added_term(token_id, payment_id)
+        .await
+        .map_err(unavailable)?
+    {
+        Some(secs) => secs,
+        // Recorded before the added term was: a purchase always added its full term
+        None if !recurring => {
+            let metadata = crate::receipt::metadata_of(payment).await?;
+            let days = mollie::days_at(&metadata, &["days"])
+                .ok_or_else(|| mollie::upstream("the payment has no term"))?;
+            days * DAY as u64
+        }
+        // A charge may have added less than its term: the operator decides
+        None => return Err(mollie::upstream("the term added by the charge is unknown")),
+    };
+    let grace = if recurring {
         config::get().paid_grace_days
     } else {
         0
     };
-    store::shorten_paid_token(token_id, days * DAY as u64, grace * DAY as u64)
+    store::shorten_paid_token(token_id, secs, grace * DAY as u64)
         .await
         .map_err(unavailable)?;
     Ok(())
@@ -551,28 +564,34 @@ async fn refund(payment_id: &str, payment: &Value) -> Result<(), ApiError> {
     .map(|_| ())
 }
 
+/// Removes a finished step and saves what is left, so that the record stays right if the process
+/// stops in between. The final state is written by `execute`.
+async fn step_done(payment_id: &str, todo: &mut Vec<&str>, step: &str) {
+    todo.retain(|open| *open != step);
+    if !todo.is_empty() {
+        let _ = store::set_withdrawal(payment_id, "open", &todo.join(",")).await;
+    }
+}
+
 /// Carries out a withdrawal this request has claimed. Whatever fails is left to the operator.
 async fn execute(token_id: &str, payment_id: &str) -> Outcome {
-    let mut todo = Vec::new();
+    let mut todo = vec!["refund", "token", "subscription"];
     let mut cents = None;
-    match payment(payment_id).await {
-        Ok(payment) => {
-            cents = amount_of(&payment);
-            // Before the refund: the contract ends even if the money has to be sent by hand
-            if shorten_token(token_id, &payment).await.is_err() {
-                todo.push("token");
-            }
-            if mollie::end_subscription_of(token_id, &payment)
-                .await
-                .is_err()
-            {
-                todo.push("subscription");
-            }
-            if refund(payment_id, &payment).await.is_err() {
-                todo.push("refund");
-            }
+    if let Ok(payment) = payment(payment_id).await {
+        cents = amount_of(&payment);
+        // Before the refund: the contract ends even if the money has to be sent by hand
+        if shorten_token(token_id, payment_id, &payment).await.is_ok() {
+            step_done(payment_id, &mut todo, "token").await;
         }
-        Err(_) => todo.extend(["refund", "token", "subscription"]),
+        if mollie::end_subscription_of(token_id, &payment)
+            .await
+            .is_ok()
+        {
+            step_done(payment_id, &mut todo, "subscription").await;
+        }
+        if refund(payment_id, &payment).await.is_ok() {
+            step_done(payment_id, &mut todo, "refund").await;
+        }
     }
     let refunded = !todo.contains(&"refund");
     crate::metrics::mollie_event("refund", if refunded { "ok" } else { "error" });
@@ -595,6 +614,33 @@ async fn execute(token_id: &str, payment_id: &str) -> Outcome {
     } else {
         Outcome::Open
     }
+}
+
+/// Takes over the refund of the payment and carries it out; returns the time of receipt.
+async fn claim_and_execute(
+    token_id: String,
+    payment_id: String,
+) -> Result<(i64, Outcome), ApiError> {
+    let claimed = store::claim_withdrawal(&payment_id, "token", "refund,token,subscription")
+        .await
+        .map_err(unavailable)?;
+    let received = store::withdrawal(&payment_id)
+        .await
+        .ok()
+        .flatten()
+        .map_or_else(|| store::now() as i64, |w| w.received as i64);
+    let outcome = if claimed {
+        tracing::info!(
+            event = "withdrawal_received",
+            reference = %payment_id,
+            automatic = true
+        );
+        execute(&token_id, &payment_id).await
+    } else {
+        // A parallel request is carrying it out
+        Outcome::Open
+    };
+    Ok((received, outcome))
 }
 
 /// `POST /v1/withdrawals`: withdraws a payment of the calling token.
@@ -643,26 +689,10 @@ pub async fn create(
                     format!("the withdrawal period has passed; write to {CONTACT}"),
                 ));
             }
-            let claimed = store::claim_withdrawal(payment_id, "token", "refund,token,subscription")
+            // In its own task: a client that goes away must not stop the steps halfway
+            tokio::spawn(claim_and_execute(client.id.clone(), payment_id.to_string()))
                 .await
-                .map_err(unavailable)?;
-            let received = store::withdrawal(payment_id)
-                .await
-                .ok()
-                .flatten()
-                .map_or_else(|| store::now() as i64, |w| w.received as i64);
-            let outcome = if claimed {
-                tracing::info!(
-                    event = "withdrawal_received",
-                    reference = payment_id,
-                    automatic = true
-                );
-                execute(&client.id, payment_id).await
-            } else {
-                // A parallel request is carrying it out
-                Outcome::Open
-            };
-            (received, outcome)
+                .map_err(|_| crate::v1::store_unavailable())??
         }
     };
     let declaration = declaration(name, payment_id, Some(paid), request.lang);

@@ -22,7 +22,8 @@ button and, for paid payments, "Refund" and "Chargeback" buttons. Or by hand, af
     curl -X POST http://127.0.0.1:9200/chargeback/<payment id>?amount=1.00
 
 `POST /v2/payments/<id>/refunds` (used for withdrawals) refunds and then calls the webhook. With
-`MOCK_MOLLIE_FAIL_REFUNDS=1` it answers 422 like Mollie without enough balance.
+`MOCK_MOLLIE_FAIL_REFUNDS=1` it answers 422 like Mollie without enough balance; `MOCK_MOLLIE_REFUND_DELAY`
+(seconds) makes it slow.
 Ids count up from `MOCK_MOLLIE_START` (default 0; the tests set it, so ids differ between runs).
 
 The mock follows the documented request/response shapes (payments, customers, subscriptions) and
@@ -33,6 +34,7 @@ import json
 import os
 import sys
 import threading
+import time
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -216,6 +218,7 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(404, {"status": 404, "detail": "No such resource"})
 
     def create_refund(self, payment, body):
+        time.sleep(float(os.environ.get("MOCK_MOLLIE_REFUND_DELAY") or 0))
         key = self.headers.get("Idempotency-Key")
         if key in refunds:
             return self.reply(201, refunds[key])
