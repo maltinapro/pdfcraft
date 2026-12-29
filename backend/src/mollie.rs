@@ -46,6 +46,9 @@ pub(crate) const PRODUCT: &str = "pdfcraft-token";
 const DAY: u64 = 86_400;
 /// How long a payment is remembered as handled.
 const HANDLED_SECS: u64 = 30 * DAY;
+/// A payment still being handled after this time was interrupted (e.g. a restart), and Mollie's next
+/// call handles it again. Longer than all calls to Mollie together may take.
+const HANDLING_SECS: u64 = 120;
 /// Only payments this fresh change a token. The webhook needs no login and Mollie calls it again for
 /// refunds and chargebacks, so this must stay below `HANDLED_SECS`, or an old payment would count
 /// twice. Mollie retries a failed call for about a day.
@@ -358,6 +361,44 @@ pub async fn offers() -> Response {
 
 // ------------------------------------------------------------------ webhook
 
+fn interrupted() -> ApiError {
+    ApiError::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal_error",
+        "the payment could not be handled",
+    )
+}
+
+/// Runs `work` once per `marker`, even if Mollie calls the webhook repeatedly. After an error or an
+/// interruption Mollie's next call runs it again, so `work` must cope with having been done in part.
+async fn once(
+    marker: &str,
+    work: impl std::future::Future<Output = Result<(), ApiError>>,
+) -> Result<(), ApiError> {
+    match store::start_job(marker, HANDLING_SECS)
+        .await
+        .map_err(|_| store_unavailable())?
+    {
+        store::Job::Done => return Ok(()),
+        // Not 200: Mollie must call again in case the running call does not finish
+        store::Job::Running => {
+            return Err(ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "in_progress",
+                "the payment is being handled",
+            ))
+        }
+        store::Job::Started => {}
+    }
+    if let Err(e) = work.await {
+        let _ = store::delete_key(marker).await;
+        return Err(e);
+    }
+    store::finish_job(marker, HANDLED_SECS)
+        .await
+        .map_err(|_| store_unavailable())
+}
+
 async fn purchase_paid(payment: &Value, payment_id: &str) -> Result<(), ApiError> {
     let days = days_at(payment, &["metadata", "days"])
         .ok_or_else(|| bad("metadata.days must be 1..=366"))?;
@@ -365,25 +406,22 @@ async fn purchase_paid(payment: &Value, payment_id: &str) -> Result<(), ApiError
         .ok_or_else(|| bad("metadata.plan missing"))?
         .to_string();
 
-    // Handle every payment once, even if Mollie calls the webhook repeatedly
-    let marker = format!("{PAYMENT_PREFIX}{payment_id}");
-    if store::mark_once(&marker, HANDLED_SECS)
-        .await
-        .map_err(|_| store_unavailable())?
-    {
-        if let Err(e) = apply_purchase(payment, payment_id, &plan, days).await {
-            // Let Mollie's retry run again
-            let _ = store::delete_key(&marker).await;
-            return Err(e);
-        }
-    }
+    once(
+        &format!("{PAYMENT_PREFIX}{payment_id}"),
+        apply_purchase(payment, payment_id, &plan, days),
+    )
+    .await?;
 
     if payment
         .pointer("/metadata/subscription")
         .and_then(Value::as_bool)
         == Some(true)
     {
-        start_subscription(payment, payment_id, &plan, days).await?;
+        once(
+            &format!("{SUBSCRIBED_PREFIX}{payment_id}"),
+            start_subscription(payment, payment_id, &plan, days),
+        )
+        .await?;
     }
     Ok(())
 }
@@ -394,10 +432,19 @@ async fn apply_purchase(
     plan: &str,
     days: u64,
 ) -> Result<(), ApiError> {
+    // Applied by a call that was interrupted before it could finish
+    let token_of_payment = format!("{TOKEN_PREFIX}{payment_id}");
+    if store::get_value(&token_of_payment)
+        .await
+        .map_err(|_| store_unavailable())?
+        .is_some()
+    {
+        return Ok(());
+    }
+    let paid = paid_payment(payment, payment_id);
     let token_id = if let Some(token_id) = str_at(payment, &["metadata", "token_id"]) {
         // Renewal of an existing token by its id; the payment is confirmed by Mollie
-        remember_payment(token_id, payment, payment_id, 0).await?;
-        match store::extend_paid_token(token_id, days * DAY, Some(payment_id)).await {
+        match store::extend_paid_token(token_id, days * DAY, Some(paid)).await {
             Ok(Some(until)) => {
                 tracing::info!(
                     event = "token_extended",
@@ -421,7 +468,10 @@ async fn apply_purchase(
             .await
             .map_err(|_| store_unavailable())?;
         tracing::info!(event = "token_created", token_id = %created.id, token_kind = "paid", token_plan = plan);
-        remember_payment(&created.id, payment, payment_id, days * DAY).await?;
+        // Before the token is handed over, so that the receipt is there as soon as the buyer has it
+        store::add_payment(&created.id, paid, days * DAY)
+            .await
+            .map_err(|_| store_unavailable())?;
         let claim = json!({ "token": created.token, "expiresAt": created.valid_until, "plan": plan, "limitPerMinute": limit });
         store::put(
             &format!("{CLAIM_PREFIX}{order}"),
@@ -433,25 +483,17 @@ async fn apply_purchase(
         created.id
     };
     // The subscription step may need the id on a later webhook call
-    store::put(&format!("{TOKEN_PREFIX}{payment_id}"), &token_id, 30 * DAY)
+    store::put(&token_of_payment, &token_id, HANDLED_SECS)
         .await
         .map_err(|_| store_unavailable())
 }
 
-/// Stores id and date of a paid payment with the token. Called before the token is handed over or
-/// extended, so that the receipt is there as soon as the buyer can see the result.
-async fn remember_payment(
-    token_id: &str,
-    payment: &Value,
-    payment_id: &str,
-    added_secs: u64,
-) -> Result<(), ApiError> {
-    let paid_at = str_at(payment, &["paidAt"]).unwrap_or("");
-    // An unknown token is reported by the step that extends it
-    store::add_payment(token_id, payment_id, paid_at, added_secs)
-        .await
-        .map(|_| ())
-        .map_err(|_| store_unavailable())
+/// Id and date of a paid payment, stored with the token (receipts, withdrawal).
+fn paid_payment<'a>(payment: &'a Value, payment_id: &'a str) -> store::Payment<'a> {
+    store::Payment {
+        id: payment_id,
+        paid_at: str_at(payment, &["paidAt"]).unwrap_or(""),
+    }
 }
 
 /// How long the ids of a token's subscription are kept after its last payment.
@@ -487,13 +529,6 @@ async fn start_subscription(
         .map_err(|_| store_unavailable())?
         .ok_or_else(|| bad("token of the payment is unknown"))?;
 
-    let marker = format!("{SUBSCRIBED_PREFIX}{payment_id}");
-    if !store::mark_once(&marker, HANDLED_SECS)
-        .await
-        .map_err(|_| store_unavailable())?
-    {
-        return Ok(());
-    }
     let mut body = json!({
         "amount": { "currency": cfg.paid_currency, "value": price.amount },
         "interval": format!("{days} days"),
@@ -511,33 +546,32 @@ async fn start_subscription(
         body["metadata"]["vat_rate"] = vat_rate;
     }
     let path = format!("/customers/{customer_id}/subscriptions");
-    match call_ok(
+    let created = call_ok(
         Method::POST,
         &path,
         Some(body),
         Some(&format!("pdfcraft-subscription-{payment_id}")),
     )
-    .await
-    {
-        Ok(created) => {
-            tracing::info!(event = "subscription_created", token_id = %token_id, token_plan = plan);
-            // Lets the token holder cancel it later; only Mollie ids, no customer data
-            if let Some(subscription_id) = str_at(&created, &["id"]).filter(|id| valid_ref(id)) {
-                store::put(
-                    &format!("{SUBSCRIPTION_OF_PREFIX}{token_id}"),
-                    &format!("{customer_id}/{subscription_id}"),
-                    subscription_link_ttl(),
-                )
-                .await
-                .map_err(|_| store_unavailable())?;
-            }
-            Ok(())
-        }
-        Err(e) => {
-            let _ = store::delete_key(&marker).await;
-            Err(e)
-        }
+    .await?;
+    tracing::info!(event = "subscription_created", token_id = %token_id, token_plan = plan);
+    // Lets the token holder cancel it later; only Mollie ids, no customer data
+    if let Some(subscription_id) = str_at(&created, &["id"]).filter(|id| valid_ref(id)) {
+        store::put(
+            &format!("{SUBSCRIPTION_OF_PREFIX}{token_id}"),
+            &format!("{customer_id}/{subscription_id}"),
+            subscription_link_ttl(),
+        )
+        .await
+        .map_err(|_| store_unavailable())?;
     }
+    // Withdrawn while the subscription was being created
+    if store::is_withdrawn(payment_id)
+        .await
+        .map_err(|_| store_unavailable())?
+    {
+        end_subscription_of(&token_id, payment).await?;
+    }
+    Ok(())
 }
 
 /// A paid charge of a subscription: extends the token by the interval, at least to now + interval + grace.
@@ -549,18 +583,11 @@ async fn renewal_paid(payment: &Value, payment_id: &str) -> Result<(), ApiError>
         return Err(bad("invalid customer or subscription id"));
     }
 
-    let marker = format!("{PAYMENT_PREFIX}{payment_id}");
-    if !store::mark_once(&marker, HANDLED_SECS)
-        .await
-        .map_err(|_| store_unavailable())?
-    {
-        return Ok(());
-    }
-    let result = extend_for_subscription(payment, payment_id, customer_id, subscription_id).await;
-    if result.is_err() {
-        let _ = store::delete_key(&marker).await;
-    }
-    result
+    once(
+        &format!("{PAYMENT_PREFIX}{payment_id}"),
+        extend_for_subscription(payment, payment_id, customer_id, subscription_id),
+    )
+    .await
 }
 
 async fn extend_for_subscription(
@@ -583,7 +610,6 @@ async fn extend_for_subscription(
         .ok_or_else(|| bad("subscription metadata.token_id missing"))?;
     let days = days_at(&subscription, &["metadata", "days"])
         .ok_or_else(|| bad("subscription metadata.days missing"))?;
-    remember_payment(token_id, payment, payment_id, 0).await?;
     // Without this a long-running subscription could no longer be cancelled with the token
     store::keep(
         &format!("{SUBSCRIPTION_OF_PREFIX}{token_id}"),
@@ -592,7 +618,8 @@ async fn extend_for_subscription(
     .await
     .map_err(|_| store_unavailable())?;
     let at_least = store::now() + (days + config::get().paid_grace_days) * DAY;
-    match store::extend_paid_token_by_charge(token_id, days * DAY, at_least, payment_id).await {
+    let paid = paid_payment(payment, payment_id);
+    match store::extend_paid_token_by_charge(token_id, days * DAY, at_least, paid).await {
         Ok(Some(until)) => {
             tracing::info!(
                 event = "token_extended",
@@ -652,9 +679,15 @@ pub async fn webhook(body: Bytes) -> Result<Response, ApiError> {
     } else if str_at(&payment, &["sequenceType"]) == Some("recurring")
         && payment.get("subscriptionId").is_some()
     {
-        ("renewal", renewal_paid(&payment, &id).await)
+        // In its own task: Mollie closing the connection must not stop the steps halfway
+        let task = tokio::spawn(async move { renewal_paid(&payment, &id).await });
+        ("renewal", task.await.unwrap_or_else(|_| Err(interrupted())))
     } else if str_at(&payment, &["metadata", "product"]) == Some(PRODUCT) {
-        ("purchase", purchase_paid(&payment, &id).await)
+        let task = tokio::spawn(async move { purchase_paid(&payment, &id).await });
+        (
+            "purchase",
+            task.await.unwrap_or_else(|_| Err(interrupted())),
+        )
     } else {
         ("other", Ok(()))
     };
@@ -810,6 +843,63 @@ pub(crate) async fn end_subscription_of(token_id: &str, payment: &Value) -> Resu
     }
     tracing::info!(
         event = "subscription_cancelled",
+        token_id,
+        reason = "withdrawal"
+    );
+    Ok(())
+}
+
+/// After a withdrawal: a subscription of the token that has not started yet starts when the remaining
+/// paid time ends, so that there is no gap. An error means that the operator has to look at it; always
+/// the case if the token could not be shortened (`shortened`) and has such a subscription.
+pub(crate) async fn move_subscription_start(
+    token_id: &str,
+    shortened: bool,
+) -> Result<(), ApiError> {
+    let stored = store::get_value(&format!("{SUBSCRIPTION_OF_PREFIX}{token_id}"))
+        .await
+        .map_err(|_| store_unavailable())?;
+    let Some((customer_id, subscription_id)) = stored
+        .as_deref()
+        .and_then(|v| v.split_once('/'))
+        .filter(|(c, s)| valid_ref(c) && valid_ref(s))
+    else {
+        return Ok(());
+    };
+    let path = format!("/customers/{customer_id}/subscriptions/{subscription_id}");
+    let (status, subscription) = call(Method::GET, &path, None, None).await?;
+    if status == StatusCode::NOT_FOUND {
+        return Ok(());
+    }
+    if !status.is_success() {
+        return Err(upstream("Mollie rejected the request"));
+    }
+    let start = str_at(&subscription, &["startDate"]).unwrap_or("");
+    let now = store::now();
+    // ISO dates compare like text; a subscription that has started keeps its rhythm
+    if str_at(&subscription, &["status"]) != Some("active") || start <= ymd(now).as_str() {
+        return Ok(());
+    }
+    if !shortened {
+        return Err(upstream("the end of the token is not known yet"));
+    }
+    let token_end = store::token_until(token_id)
+        .await
+        .map_err(|_| store_unavailable())?
+        .unwrap_or(0);
+    let new_start = ymd(token_end.max(now));
+    if start <= new_start.as_str() {
+        return Ok(());
+    }
+    call_ok(
+        Method::PATCH,
+        &path,
+        Some(json!({ "startDate": new_start })),
+        None,
+    )
+    .await?;
+    tracing::info!(
+        event = "subscription_start_moved",
         token_id,
         reason = "withdrawal"
     );

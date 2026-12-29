@@ -208,18 +208,52 @@ impl Stack {
         self.post("/v1/withdrawals/manual", None, body).await
     }
 
-    /// Sets the end of the token (stands for time that has passed).
+    /// Moves all times of the token so that it ends at `until` (stands for time that has passed).
     fn set_token_end(&self, token: &str, until: i64) {
-        let mut c = redis::Client::open(self.valkey.as_str())
-            .unwrap()
-            .get_connection()
-            .unwrap();
-        redis::cmd("HSET")
-            .arg(format!("pdfcraft:token:{}", token_id(token)))
-            .arg("until")
-            .arg(until)
-            .query::<()>(&mut c)
-            .unwrap();
+        let mut c = self.connection();
+        let key = format!("pdfcraft:token:{}", token_id(token));
+        let moved = until - self.token_end(token);
+        let fields: Vec<(String, String)> = redis::cmd("HGETALL").arg(&key).query(&mut c).unwrap();
+        for (field, value) in fields {
+            let is_term = field.starts_with("t:");
+            if !(is_term || ["until", "paid", "charged"].contains(&field.as_str())) {
+                continue;
+            }
+            let times: Vec<String> = value
+                .split(' ')
+                .map(|t| (t.parse::<i64>().unwrap() + moved).to_string())
+                .collect();
+            redis::cmd("HSET")
+                .arg(&key)
+                .arg(field)
+                .arg(times.join(" "))
+                .query::<()>(&mut c)
+                .unwrap();
+        }
+    }
+
+    fn connection(&self) -> redis::Connection {
+        let client = redis::Client::open(self.valkey.as_str()).unwrap();
+        client.get_connection().unwrap()
+    }
+
+    /// State of the payment's webhook call: `running`, `1` (handled) or missing.
+    fn set_handled(&self, payment: &str, state: Option<&str>) {
+        let key = format!("pdfcraft:mollie:payment:{payment}");
+        let command = match state {
+            Some(state) => redis::cmd("SET").arg(key).arg(state).to_owned(),
+            None => redis::cmd("DEL").arg(key).to_owned(),
+        };
+        command.query::<()>(&mut self.connection()).unwrap();
+    }
+
+    /// Calls the webhook like Mollie does; returns the status.
+    async fn webhook(&self, payment: &str) -> u16 {
+        let request = self
+            .http
+            .post(format!("{}/v1/mollie/webhook", self.api))
+            .form(&[("id", payment)]);
+        self.send(request).await.0
     }
 
     /// End of the token in seconds since the epoch (from Valkey).
@@ -364,11 +398,7 @@ async fn withdrawals_refund_in_full_and_keep_no_name() {
     assert_eq!(status, 200);
     assert_confirmation(&again, "refunded");
     // The webhook that follows a refund does not add the time again
-    let webhook = stack
-        .http
-        .post(format!("{}/v1/mollie/webhook", stack.api))
-        .form(&[("id", renewal.as_str())]);
-    assert_eq!(webhook.send().await.unwrap().status(), 200);
+    assert_eq!(stack.webhook(&renewal).await, 200);
     assert_eq!(stack.token_end(&token), first_end);
     assert_eq!(stack.get("/v1/token", &token).await.0, 200);
 
@@ -565,4 +595,113 @@ async fn withdrawing_a_renewal_keeps_what_a_later_charge_paid_for() {
     assert_eq!(status, 200, "{answer}");
     assert!(stack.token_end(&token) <= now());
     assert_eq!(stack.get("/v1/token", &token).await.0, 401);
+}
+
+#[tokio::test]
+async fn a_repeated_webhook_call_never_adds_time_twice() {
+    let Some(valkey) = valkey_url() else { return };
+    let stack = start(&valkey, &[]).await;
+    let (token, first) = stack.buy(false).await;
+    let (renewal, _) = stack.pay(Some(token_id(&token)), true).await;
+    let charge = stack.charge().await;
+    let end = stack.token_end(&token);
+    let tokens = || {
+        let count: usize = redis::cmd("SCARD")
+            .arg("pdfcraft:tokens")
+            .query(&mut stack.connection())
+            .unwrap();
+        count
+    };
+    let subscriptions = stack.mock_page().await.matches("<li>sub_").count();
+    assert_eq!(subscriptions, 1);
+    for payment in [&first, &renewal, &charge] {
+        // Another call is still at it: Mollie has to come back
+        stack.set_handled(payment, Some("running"));
+        assert_eq!(stack.webhook(payment).await, 503);
+        // That call was interrupted after its work, before the payment was marked as handled
+        stack.set_handled(payment, None);
+        let before = tokens();
+        assert_eq!(stack.webhook(payment).await, 200);
+        assert_eq!(stack.token_end(&token), end);
+        // Other tests may add tokens at the same time, but this payment's token is not made again
+        assert!(tokens() >= before);
+        let (_, list) = stack.get("/v1/withdrawals", &token).await;
+        assert_eq!(list["payments"].as_array().unwrap().len(), 3, "{list}");
+    }
+    assert_eq!(stack.mock_page().await.matches("<li>sub_").count(), 1);
+}
+
+#[tokio::test]
+async fn a_webhook_call_that_is_cut_off_still_counts() {
+    let Some(valkey) = valkey_url() else { return };
+    let stack = start(&valkey, &[("MOCK_MOLLIE_SUBSCRIPTION_DELAY", "1")]).await;
+    let (token, _) = stack.buy(true).await;
+    let end = stack.token_end(&token);
+    let subscription = stack.subscription().await;
+    let url = format!("{}/renew/{subscription}?timeout=0.3", stack.mock);
+    let (_, charge) = stack.send(stack.http.post(url)).await;
+    assert_eq!(charge["webhook"], 0, "{charge}");
+    let mut extended = false;
+    for _ in 0..100 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        extended = stack.token_end(&token) == end + 31 * DAY;
+        if extended {
+            break;
+        }
+    }
+    assert!(extended, "the charge was lost");
+}
+
+#[tokio::test]
+async fn withdrawing_a_charge_keeps_paid_days_but_not_grace_days() {
+    let Some(valkey) = valkey_url() else { return };
+    // Two paid days left when the charge comes: they stay
+    let stack = start(&valkey, &[]).await;
+    let (token, _) = stack.buy(true).await;
+    let end = now() + 2 * DAY;
+    stack.set_token_end(&token, end);
+    let charge = stack.charge().await;
+    let (status, answer) = stack.withdraw(&token, &charge).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_confirmation(&answer, "refunded");
+    assert_eq!(stack.token_end(&token), end);
+    assert_eq!(stack.get("/v1/token", &token).await.0, 200);
+
+    // Two of the three grace days of the previous charge left: nothing paid remains
+    let stack = start(&valkey, &[]).await;
+    let (token, _) = stack.buy(true).await;
+    stack.set_token_end(&token, now());
+    stack.charge().await;
+    stack.set_token_end(&token, now() + 2 * DAY);
+    let charge = stack.charge().await;
+    let (status, answer) = stack.withdraw(&token, &charge).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_confirmation(&answer, "refunded");
+    assert_eq!(stack.get("/v1/token", &token).await.0, 401);
+}
+
+#[tokio::test]
+async fn withdrawing_an_earlier_payment_moves_the_subscription_start() {
+    let Some(valkey) = valkey_url() else { return };
+    let stack = start(&valkey, &[]).await;
+    let (token, first) = stack.buy(false).await;
+    let (renewal, _) = stack.pay(Some(token_id(&token)), true).await;
+    let (status, answer) = stack.withdraw(&token, &first).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_confirmation(&answer, "refunded");
+    let end = stack.token_end(&token);
+    assert!((end - now() - 31 * DAY).abs() < 60, "{end}");
+    assert_eq!(stack.subscription_start(&renewal).await, utc_date(end));
+    assert!(stack.mock_page().await.contains(": active"));
+
+    // Refused by Mollie: refunded, but the start stays on the operator's list
+    let stack = start(&valkey, &[("MOCK_MOLLIE_FAIL_SUBSCRIPTION_UPDATES", "1")]).await;
+    let (token, first) = stack.buy(false).await;
+    stack.pay(Some(token_id(&token)), true).await;
+    let (status, answer) = stack.withdraw(&token, &first).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_confirmation(&answer, "refunded");
+    let open = stack.cli(&["withdrawals", "list"]);
+    let line = open.lines().find(|l| l.starts_with(&first)).unwrap();
+    assert!(line.ends_with("subscription"), "{line}");
 }

@@ -23,7 +23,9 @@ button and, for paid payments, "Refund" and "Chargeback" buttons. Or by hand, af
 
 `POST /v2/payments/<id>/refunds` (used for withdrawals) refunds and then calls the webhook. With
 `MOCK_MOLLIE_FAIL_REFUNDS=1` it answers 422 like Mollie without enough balance; `MOCK_MOLLIE_REFUND_DELAY`
-(seconds) makes it slow.
+(seconds) makes it slow. `MOCK_MOLLIE_FAIL_SUBSCRIPTION_UPDATES=1` answers 422 to `PATCH` of a subscription (used
+to move its start date), `MOCK_MOLLIE_SUBSCRIPTION_DELAY` (seconds) makes reading a subscription slow, and
+`/renew/<subscription id>?timeout=0.5` gives up on the webhook call after that time.
 Ids count up from `MOCK_MOLLIE_START` (default 0; the tests set it, so ids differ between runs).
 
 The mock follows the documented request/response shapes (payments, customers, subscriptions) and
@@ -57,14 +59,16 @@ def mark_paid(payment):
     payment["paidAt"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def call_webhook(url, payment_id):
+def call_webhook(url, payment_id, timeout=10):
     data = f"id={payment_id}".encode()
     request = urllib.request.Request(url, data, {"Content-Type": "application/x-www-form-urlencoded"})
     try:
-        with urllib.request.urlopen(request, timeout=10) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             return response.status
     except urllib.error.HTTPError as e:
         return e.code
+    except TimeoutError:
+        return 0
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -154,10 +158,25 @@ class Handler(BaseHTTPRequestHandler):
         if parts[:2] == ["v2", "payments"] and len(parts) == 3 and parts[2] in payments:
             return self.reply(200, payments[parts[2]])
         if parts[:2] == ["v2", "customers"] and len(parts) == 5 and parts[3] == "subscriptions":
+            time.sleep(float(os.environ.get("MOCK_MOLLIE_SUBSCRIPTION_DELAY") or 0))
             sub = subscriptions.get(parts[4])
             if sub and sub["customerId"] == parts[2]:
                 return self.reply(200, sub)
         self.reply(404, {"status": 404, "title": "Not Found", "detail": "No such resource"})
+
+    def do_PATCH(self):
+        if not self.authorized():
+            return
+        parts = self.path.split("?")[0].strip("/").split("/")
+        body = self.body()
+        if parts[:2] == ["v2", "customers"] and len(parts) == 5 and parts[3] == "subscriptions":
+            sub = subscriptions.get(parts[4])
+            if sub and sub["customerId"] == parts[2] and sub["status"] == "active":
+                if os.environ.get("MOCK_MOLLIE_FAIL_SUBSCRIPTION_UPDATES"):
+                    return self.reply(422, {"status": 422, "title": "Unprocessable Entity", "detail": "Update refused"})
+                sub["startDate"] = body["startDate"]
+                return self.reply(200, sub)
+        self.reply(404, {"status": 404, "title": "Not Found", "detail": "No such subscription"})
 
     def do_DELETE(self):
         if not self.authorized():
@@ -264,7 +283,9 @@ class Handler(BaseHTTPRequestHandler):
                 "webhookUrl": sub["webhookUrl"],
             }
             mark_paid(payments[pid])
-            result = {"payment": pid, "webhook": call_webhook(sub["webhookUrl"], pid)}
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            timeout = float(query.get("timeout", ["10"])[0])
+            result = {"payment": pid, "webhook": call_webhook(sub["webhookUrl"], pid, timeout)}
             if "back=1" in self.path:
                 return self.redirect(PUBLIC + "/")
             return self.reply(200, result)

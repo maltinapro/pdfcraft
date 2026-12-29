@@ -499,32 +499,26 @@ pub async fn list(Extension(client): Extension<Client>) -> Result<Response, ApiE
         .into_response())
 }
 
-/// Removes the time the payment added from the token. A renewal or subscription charge only loses
-/// what it added and leaves what a later charge paid for; a token without paid time left (the grace
-/// days of a charge do not count) is blocked.
+/// Removes the unused time of the payment from the token. What other payments paid for is kept; a token
+/// without paid time left (the grace days of a charge do not count) is blocked.
 async fn shorten_token(token_id: &str, payment_id: &str, payment: &Value) -> Result<(), ApiError> {
     let recurring = str_at(payment, &["sequenceType"]) == Some("recurring");
-    let secs = match store::added_term(token_id, payment_id)
+    let recorded = store::has_term(token_id, payment_id)
         .await
-        .map_err(unavailable)?
-    {
-        Some(secs) => secs,
-        // Recorded before the added term was: a purchase always added its full term
-        None if !recurring => {
-            let metadata = crate::receipt::metadata_of(payment).await?;
-            let days = mollie::days_at(&metadata, &["days"])
-                .ok_or_else(|| mollie::upstream("the payment has no term"))?;
-            days * DAY as u64
-        }
-        // Until then a charge could add less than its term: the operator decides
-        None => return Err(mollie::upstream("the term added by the charge is unknown")),
-    };
-    let grace = if recurring {
-        config::get().paid_grace_days
-    } else {
+        .map_err(unavailable)?;
+    let unrecorded_secs = if recorded {
         0
+    } else if recurring {
+        // Before terms were recorded, a charge could add less than its term: the operator decides
+        return Err(mollie::upstream("the term added by the charge is unknown"));
+    } else {
+        // A purchase always added its full term
+        let metadata = crate::receipt::metadata_of(payment).await?;
+        let days = mollie::days_at(&metadata, &["days"])
+            .ok_or_else(|| mollie::upstream("the payment has no term"))?;
+        days * DAY as u64
     };
-    store::shorten_paid_token(token_id, payment_id, secs, grace * DAY as u64)
+    store::withdraw_term(token_id, payment_id, unrecorded_secs, recurring)
         .await
         .map_err(unavailable)?;
     Ok(())
@@ -581,12 +575,16 @@ async fn execute(token_id: &str, payment_id: &str) -> Outcome {
     if let Ok(payment) = payment(payment_id).await {
         cents = amount_of(&payment);
         // Before the refund: the contract ends even if the money has to be sent by hand
-        if shorten_token(token_id, payment_id, &payment).await.is_ok() {
+        let shortened = shorten_token(token_id, payment_id, &payment).await.is_ok();
+        if shortened {
             step_done(payment_id, &mut todo, "token").await;
         }
-        if mollie::end_subscription_of(token_id, &payment)
-            .await
-            .is_ok()
+        let ended = mollie::end_subscription_of(token_id, &payment).await;
+        // Another subscription of the token goes on, but may have to start earlier now
+        if ended.is_ok()
+            && mollie::move_subscription_start(token_id, shortened)
+                .await
+                .is_ok()
         {
             step_done(payment_id, &mut todo, "subscription").await;
         }
