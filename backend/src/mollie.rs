@@ -10,8 +10,8 @@
 //!   extends the token named in `token_id`.
 //! * Subscriptions: the first payment (`sequenceType=first`, with a Mollie customer)
 //!   creates the mandate; once it is paid, the backend creates the subscription. Its
-//!   metadata remembers the token id, so every later `recurring` payment moves the
-//!   token's end to now + the interval + `PAID_GRACE_DAYS`.
+//!   metadata remembers the token id, so every later `recurring` payment extends
+//!   the token by the interval, at least to now + the interval + `PAID_GRACE_DAYS`.
 //! * The new plain token is handed over (once, plus a ten minute grace period) through `GET /v1/tokens/claim?order=…`.
 //!
 //! Besides the token (hashed), its plan and its end date, PDFCraft stores only the ids and dates
@@ -454,7 +454,12 @@ async fn remember_payment(
         .map_err(|_| store_unavailable())
 }
 
-/// After the first payment: charge again every `days` days.
+/// How long the ids of a token's subscription are kept after its last payment.
+fn subscription_link_ttl() -> u64 {
+    config::get().paid_retention_days.max(1) * 2 * DAY
+}
+
+/// After the first payment: charge again every `days` days, from the day the paid time ends.
 async fn start_subscription(
     payment: &Value,
     payment_id: &str,
@@ -476,6 +481,12 @@ async fn start_subscription(
         .map_err(|_| store_unavailable())?
         .ok_or_else(|| bad("token of the payment is unknown"))?;
 
+    // The payment has already extended the token, which may have had time left before
+    let paid_until = store::token_until(&token_id)
+        .await
+        .map_err(|_| store_unavailable())?
+        .ok_or_else(|| bad("token of the payment is unknown"))?;
+
     let marker = format!("{SUBSCRIBED_PREFIX}{payment_id}");
     if !store::mark_once(&marker, HANDLED_SECS)
         .await
@@ -486,7 +497,7 @@ async fn start_subscription(
     let mut body = json!({
         "amount": { "currency": cfg.paid_currency, "value": price.amount },
         "interval": format!("{days} days"),
-        "startDate": ymd(store::now() + days * DAY),
+        "startDate": ymd(paid_until.max(store::now())),
         "description": format!("digitalrechnung.jetzt {plan}, {days} days"),
         "webhookUrl": format!("{public}/v1/mollie/webhook"),
         "metadata": { "product": PRODUCT, "token_id": token_id, "days": days, "plan": plan },
@@ -512,11 +523,10 @@ async fn start_subscription(
             tracing::info!(event = "subscription_created", token_id = %token_id, token_plan = plan);
             // Lets the token holder cancel it later; only Mollie ids, no customer data
             if let Some(subscription_id) = str_at(&created, &["id"]).filter(|id| valid_ref(id)) {
-                let ttl = cfg.paid_retention_days.max(1) * 2 * DAY;
                 store::put(
                     &format!("{SUBSCRIPTION_OF_PREFIX}{token_id}"),
                     &format!("{customer_id}/{subscription_id}"),
-                    ttl,
+                    subscription_link_ttl(),
                 )
                 .await
                 .map_err(|_| store_unavailable())?;
@@ -530,7 +540,7 @@ async fn start_subscription(
     }
 }
 
-/// A paid charge of a subscription: moves the token's end to now + interval + grace.
+/// A paid charge of a subscription: extends the token by the interval, at least to now + interval + grace.
 async fn renewal_paid(payment: &Value, payment_id: &str) -> Result<(), ApiError> {
     let customer_id = str_at(payment, &["customerId"]).ok_or_else(|| bad("customerId missing"))?;
     let subscription_id =
@@ -574,8 +584,15 @@ async fn extend_for_subscription(
     let days = days_at(&subscription, &["metadata", "days"])
         .ok_or_else(|| bad("subscription metadata.days missing"))?;
     remember_payment(token_id, payment, payment_id, 0).await?;
-    let until = store::now() + (days + config::get().paid_grace_days) * DAY;
-    match store::extend_paid_token_to(token_id, until, Some(payment_id)).await {
+    // Without this a long-running subscription could no longer be cancelled with the token
+    store::keep(
+        &format!("{SUBSCRIPTION_OF_PREFIX}{token_id}"),
+        subscription_link_ttl(),
+    )
+    .await
+    .map_err(|_| store_unavailable())?;
+    let at_least = store::now() + (days + config::get().paid_grace_days) * DAY;
+    match store::extend_paid_token_by_charge(token_id, days * DAY, at_least, payment_id).await {
         Ok(Some(until)) => {
             tracing::info!(
                 event = "token_extended",

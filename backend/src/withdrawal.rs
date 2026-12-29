@@ -516,7 +516,7 @@ async fn shorten_token(token_id: &str, payment_id: &str, payment: &Value) -> Res
                 .ok_or_else(|| mollie::upstream("the payment has no term"))?;
             days * DAY as u64
         }
-        // A charge may have added less than its term: the operator decides
+        // Until then a charge could add less than its term: the operator decides
         None => return Err(mollie::upstream("the term added by the charge is unknown")),
     };
     let grace = if recurring {

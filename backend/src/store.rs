@@ -343,30 +343,30 @@ fn expire_at(kind: Kind, until: u64) -> u64 {
     }
 }
 
-/// Moves a paid token's end in one step: `add` appends `secs` to the current end (or to now if it
-/// already expired), otherwise the end becomes `secs` if that is later. The seconds gained are added to
-/// the field of the payment (`ARGV[5]`, may be empty). For `to`, `ARGV[6]` keeps the end the payment
-/// paid for (a subscription charge). Returns the new end, or 0 if there is no such paid token.
+/// Extends a paid token in one step: `ARGV[1]` seconds are appended to its current end (or to now if it
+/// already expired), and the end is at least `ARGV[2]` (a subscription charge; 0 otherwise). The seconds
+/// gained are added to the field of the payment (`ARGV[5]`, may be empty); for a charge `ARGV[6]` keeps
+/// `ARGV[2]`. Returns the new end, or 0 if there is no such paid token.
 const EXTEND_SCRIPT: &str = r#"
 if redis.call('HGET', KEYS[1], 'kind') ~= 'paid' then return 0 end
 local ends = tonumber(redis.call('HGET', KEYS[1], 'until')) or 0
 local now = tonumber(ARGV[3])
 local from = math.max(ends, now)
-local new_end = math.max(ends, tonumber(ARGV[2]))
-if ARGV[1] == 'add' then new_end = from + tonumber(ARGV[2]) end
+local at_least = tonumber(ARGV[2])
+local new_end = math.max(from + tonumber(ARGV[1]), at_least)
 redis.call('HSET', KEYS[1], 'until', new_end)
 redis.call('EXPIREAT', KEYS[1], new_end + tonumber(ARGV[4]))
 if ARGV[5] ~= '' then
-  redis.call('HINCRBY', KEYS[1], ARGV[5], math.max(new_end - from, 0))
-  if ARGV[1] == 'to' then redis.call('HSET', KEYS[1], ARGV[6], ARGV[2]) end
+  redis.call('HINCRBY', KEYS[1], ARGV[5], new_end - from)
+  if at_least > 0 then redis.call('HSET', KEYS[1], ARGV[6], ARGV[2]) end
 end
 return new_end
 "#;
 
-async fn move_end(
+async fn extend(
     id: &str,
-    mode: &str,
-    secs: u64,
+    add_secs: u64,
+    at_least: u64,
     payment_id: Option<&str>,
 ) -> Result<Option<u64>, Unavailable> {
     if parse_token(&format!("pk_{id}_00")).is_none() {
@@ -375,8 +375,8 @@ async fn move_end(
     let field = |prefix| payment_id.map_or_else(String::new, |p| format!("{prefix}{p}"));
     let new_until: u64 = redis::Script::new(EXTEND_SCRIPT)
         .key(format!("{TOKEN_PREFIX}{id}"))
-        .arg(mode)
-        .arg(secs)
+        .arg(add_secs)
+        .arg(at_least)
         .arg(now())
         .arg(config::get().paid_retention_days * 86_400)
         .arg(field(ADDED_FIELD))
@@ -394,7 +394,7 @@ pub async fn extend_paid_token(
     add_secs: u64,
     payment_id: Option<&str>,
 ) -> Result<Option<u64>, Unavailable> {
-    move_end(id, "add", add_secs, payment_id).await
+    extend(id, add_secs, 0, payment_id).await
 }
 
 /// Valid end of the token `pf_<id>_<secret>` (unix seconds) if it still exists and the secret
@@ -430,13 +430,16 @@ pub async fn paid_token_exists(id: &str) -> Result<bool, Unavailable> {
     Ok(kind.as_deref() == Some("paid"))
 }
 
-/// Moves a paid token's end to `until` if that is later than the current end.
-pub async fn extend_paid_token_to(
+/// Extends a paid token for a subscription charge: by `add_secs` like any other payment, but at least
+/// to `at_least` (the period from now plus the grace days). Time that was still left is kept, and the
+/// grace days do not add up over the charges.
+pub async fn extend_paid_token_by_charge(
     id: &str,
-    until: u64,
-    payment_id: Option<&str>,
+    add_secs: u64,
+    at_least: u64,
+    payment_id: &str,
 ) -> Result<Option<u64>, Unavailable> {
-    move_end(id, "to", until, payment_id).await
+    extend(id, add_secs, at_least, Some(payment_id)).await
 }
 
 /// Takes `ARGV[1]` seconds from a paid token's end (withdrawal of the payment whose target field is
@@ -494,8 +497,8 @@ pub async fn shorten_paid_token(
 }
 
 /// Hash fields of a paid token per Mollie payment: `r:<payment id>` = the payment date,
-/// `a:<payment id>` = the seconds of term the payment added (a subscription charge may add less than
-/// its full term), `u:<payment id>` = the end a subscription charge paid to (until it is withdrawn).
+/// `a:<payment id>` = the seconds the payment added to the end (for a subscription charge possibly with
+/// grace days), `u:<payment id>` = the end a subscription charge paid to (until it is withdrawn).
 const PAYMENT_FIELD: &str = "r:";
 const ADDED_FIELD: &str = "a:";
 const CHARGED_FIELD: &str = "u:";
@@ -771,6 +774,16 @@ pub async fn get_value(key: &str) -> Result<Option<String>, Unavailable> {
     redis::cmd("GET")
         .arg(key)
         .query_async(&mut conn()?)
+        .await
+        .map_err(unavailable)
+}
+
+/// Keeps an existing key for another `ttl_secs`.
+pub async fn keep(key: &str, ttl_secs: u64) -> Result<(), Unavailable> {
+    redis::cmd("EXPIRE")
+        .arg(key)
+        .arg(ttl_secs)
+        .query_async::<()>(&mut conn()?)
         .await
         .map_err(unavailable)
 }
@@ -1199,20 +1212,21 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(extended, end + 86_400);
+        // a charge appends its term to the time left, and ends no earlier than its own target
         assert_eq!(
-            extend_paid_token_to(&created.id, end, Some("tr_charge"))
+            extend_paid_token_by_charge(&created.id, 4, end, "tr_charge")
                 .await
                 .unwrap(),
-            Some(extended)
+            Some(extended + 4)
         );
         let later = extended + 10;
         assert_eq!(
-            extend_paid_token_to(&created.id, later, Some("tr_charge"))
+            extend_paid_token_by_charge(&created.id, 4, later, "tr_charge")
                 .await
                 .unwrap(),
             Some(later)
         );
-        // a payment keeps what it added to the end, not its full term
+        // a payment keeps what it added to the end
         assert_eq!(
             added_term(&created.id, "tr_charge").await.unwrap(),
             Some(10)

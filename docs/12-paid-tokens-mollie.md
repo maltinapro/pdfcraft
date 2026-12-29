@@ -27,7 +27,7 @@ Customer lands on MOLLIE_REDIRECT_URL?order=… ── GET /v1/tokens/claim?orde
 
 ## Subscriptions
 
-`POST /v1/checkout` with `"subscription": true` creates an empty Mollie customer and a *first* payment (`sequenceType=first`), which gives the mandate. After that payment is paid and the token is created, the backend creates a Mollie subscription that charges the same amount every `days` days, starting `days` days later. The subscription metadata keeps the token id, plan, days and VAT rate (no customer data). Each paid `recurring` charge arrives at the webhook; the backend reads the token id from the subscription and moves the token's end to **now + `days` + `PAID_GRACE_DAYS`** (default 3). The grace period covers late payments and retries. If a charge fails, the token simply runs out after the grace period. Customers cancel in the frontend (**Buy a token** page, authenticated with their token) or via `POST /v1/subscription/cancel`; the backend then deletes the Mollie subscription (the id is kept in Valkey as `pdfcraft:mollie:sub-of:<token id>`, no customer data). The token stays valid until its end. You can also cancel in the Mollie dashboard.
+`POST /v1/checkout` with `"subscription": true` creates an empty Mollie customer and a *first* payment (`sequenceType=first`), which gives the mandate. After that payment is paid and the token is created, the backend creates a Mollie subscription that charges the same amount every `days` days, starting on the day the token's paid time ends (for a new token `days` days later; a renewed token first uses up the time it had left). The subscription metadata keeps the token id, plan, days and VAT rate (no customer data). Each paid `recurring` charge arrives at the webhook; the backend reads the token id from the subscription and extends the token by `days`, at least to **now + `days` + `PAID_GRACE_DAYS`** (default 3). A charge therefore never uses up time that is already paid, also for subscriptions created earlier whose charge date lies before the token's end, and the grace days do not add up. The grace period covers late payments and retries. If a charge fails, the token simply runs out after the grace period. Customers cancel in the frontend (**Buy a token** page, authenticated with their token) or via `POST /v1/subscription/cancel`; the backend then deletes the Mollie subscription (the id is kept in Valkey as `pdfcraft:mollie:sub-of:<token id>`, no customer data). The token stays valid until its end. You can also cancel in the Mollie dashboard.
 
 Plans and limits are server config (`PAID_PLANS=starter=30,business=100,pro=300`, invoices per minute), not part of the request.
 
@@ -59,7 +59,7 @@ Every paid payment (first purchase, renewal, subscription charge) has a small-am
 
 **Bookkeeping (outside the app):** PDFCraft keeps no copies. § 14b UStG requires a duplicate of every invoice for 8 years. Whether being able to reproduce it from Mollie's records is enough (as section 14b.1 of the UStAE allows for small-amount invoices from cash register systems) must be confirmed by the tax advisor; keep a Mollie export with payment ID, date, amount and description in any case. There is no operator command to re-create a receipt for a lost token.
 
-**Confirm before switching it on:** regular VAT of 19 % (not § 19 UStG; VAT shown without being owed is owed under § 14c UStG); customers abroad (without customer data their country is unknown, so consider restricting the offer to Germany); duplicate and retention (above); how refunds and withdrawals are booked. The receipt is not the contract confirmation of § 312f BGB.
+**Confirm before switching it on:** regular VAT of 19 % (not § 19 UStG; VAT shown without being owed is owed under § 14c UStG); customers abroad (without customer data their country is unknown, so consider restricting the offer to Germany); duplicate and retention (above); the accounts for [refunds](#booking-refunds). The receipt is not the contract confirmation of § 312f BGB.
 
 ## Withdrawal (§ 356a BGB)
 
@@ -67,7 +67,7 @@ Consumers withdraw on `/vertrag-widerrufen/` or `/en/withdraw/` (link "Vertrag w
 
 **With the token** (normal case, automatic): the page fills in the stored token and lists its payments whose period still runs. The consumer picks one, enters the name and taps "Widerruf bestätigen". The backend then, in this order:
 
-1. removes the time this payment added from the token (a renewal or subscription charge only loses what it added, which for a charge can be less than its full period; time a later, not withdrawn subscription charge has paid for stays; a token without paid time left is blocked, but kept so the confirmation and receipts can still be fetched),
+1. removes the time this payment added from the token (a renewal or subscription charge only loses what it added; time a later, not withdrawn subscription charge has paid for stays; a token without paid time left is blocked, but kept so the confirmation and receipts can still be fetched),
 2. ends the Mollie subscription the payment belongs to,
 3. refunds everything not yet returned at Mollie (with an idempotency key, so a payment is never refunded twice),
 4. returns the confirmation of receipt with date and time, which the page downloads as PDF.
@@ -89,7 +89,29 @@ pdfcraft-backend withdrawals done <id>     # after you handled it (refund in the
 
 **Stored** (Valkey): per payment or token ID the time of receipt and the state. Open records are kept until done, closed ones for `PAID_TOKEN_RETENTION_DAYS` (at least 30). The name is only in the PDF, which is not stored.
 
-**Open legal points (check with a lawyer):** § 356a BGB asks to *send* the confirmation on a durable medium; a PDF download may not be enough, but the app sends no e-mail. Also whether the name may stay unstored, whether the token or payment ID is sufficient identification, and how refunds are booked.
+### Decisions
+
+Made on 29 Dec 2026 from the text of the law and general knowledge. They are working decisions, **not legal or tax advice**; a lawyer or tax advisor can still overrule them.
+
+| Question | Decision | Why, and what risk remains |
+| --- | --- | --- |
+| Is a PDF download enough as confirmation of receipt? | Yes, we keep it: the PDF downloads by itself right after the withdrawal and its content also stays on the page. | A saved PDF is a durable medium. **Remaining risk:** § 356a (4) BGB says the confirmation is to be *sent* ("übermitteln"), and (2) expects the consumer to name a means of electronic communication. The app sends no e-mail by the owner's decision, so this is the point to ask a lawyer first. |
+| May the name stay unstored? | Yes. The name is only printed into the confirmation. | The payment or token ID identifies the contract and the refund goes back to the original means of payment, so the name is not needed (data minimisation, Art. 5 GDPR). **Remaining risk:** the operator cannot prove later which name was given. |
+| Is the token or payment ID enough to identify the contract? | Yes. Only the token triggers a refund; an ID alone is just recorded and checked by the operator. | There are no accounts, and whoever has the token can use the purchase. A refund to the original means of payment cannot be diverted. **Remaining risk:** someone who got hold of a token can end the contract. |
+| Does a renewal or subscription charge start a new period? | Yes, 14 days after each payment. | A renewal is a new purchase. For the charges of a running subscription the law probably does not require it (compare CJEU C-565/22, on free trials that turn into a paid subscription); we grant it in favor of the consumer, and `widerruf.html` promises it. |
+| How are refunds booked? | As a reduction of revenue and VAT in the month of the refund, see below. | The accounts depend on the chart of accounts in use; the tax advisor confirms them. |
+
+#### Booking refunds
+
+A withdrawal does not change the month of the sale. Book the refund as a reduction of revenue in the period in which it is paid back; the VAT is corrected in the same period (§ 17 UStG). Example for a refund of 2.90 € incl. 19 %:
+
+| | Amount | SKR03 | SKR04 |
+| --- | --- | --- | --- |
+| Debit: revenue reductions 19 % (net) | 2.44 € | 8720 | 4720 |
+| Debit: output VAT 19 % | 0.46 € | 1776 | 3806 |
+| Credit: Mollie clearing account | 2.90 € | own account | own account |
+
+Accounts 8720 / 4720 usually calculate the VAT themselves (automatic accounts): then book the gross amount only. Mollie's fees stay an expense and are not reduced. The voucher is Mollie's refund or settlement export with the payment ID; it refers to the original receipt through the same ID, so no name or address is needed. This applies to regular taxation only; under § 19 UStG there is no VAT to correct. Chargebacks are booked the same way, their fee as an expense.
 
 ## Frontend purchase page
 
@@ -122,7 +144,11 @@ These texts are drafts based on common German templates and the facts in this re
    RECEIPT_SELLER_NAME="..."  RECEIPT_SELLER_STREET="..."  RECEIPT_SELLER_CITY="..."
    RECEIPT_VAT_RATE=19
    ```
-3. Try it with a public URL (Mollie cannot call `localhost`; use a tunnel such as `cloudflared` or `ngrok` for `PUBLIC_URL`) and a Mollie test payment.
+3. Try it with a public URL (Mollie cannot call `localhost`; use a tunnel such as `cloudflared` or `ngrok` for `PUBLIC_URL`) and Mollie test payments. The mock cannot prove these points, so check them with a `test_…` key, on a separate installation if the live key is already in use:
+   - buy a token: the webhook arrives and the token is shown,
+   - renew it as a subscription while it still has time left: in the Mollie dashboard the first charge is dated on the day the token ends,
+   - withdraw a one-off payment and a subscription payment: Mollie shows the full refund and the subscription as canceled, `withdrawals list` stays empty,
+   - withdraw the same payment again: no second refund.
 4. Switch to the live API key (`live_…`) and update the privacy policy/landing page text if needed.
 
 ## Test locally without Mollie

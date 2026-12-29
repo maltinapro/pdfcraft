@@ -4,7 +4,7 @@ description: Free version with a watermark or bought access: buy a token, save i
 slug: access
 counterpart: zugang
 order: 11
-updated: 2026-12-27
+updated: 2026-12-29
 legal: true
 ---
 
@@ -139,7 +139,7 @@ Under "Buy another plan or a new token" you buy a new token. The new token repla
 
 ## Subscription {#access-subscription}
 
-When you buy, you can tick "As a subscription: pay again automatically when it runs out (cancel here at any time)". Then you pay again automatically at the end of each period, at the same price. Your token renews by itself.
+When you buy, you can tick "As a subscription: pay again automatically when it runs out (cancel here at any time)". Then you pay again automatically at the end of each period, at the same price. Your token renews by itself. If it still has time left when you subscribe, the next charge only comes after that.
 
 With a subscription the page says "Subscription active: the token renews automatically.". Otherwise it says "No running subscription.".
 

@@ -7,11 +7,12 @@ use std::fs::File;
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// A name that must appear in the confirmations only.
 const NAME: &str = "Zacharias Widerrufer-Testname";
+const DAY: i64 = 86_400;
 
 struct Process(Child);
 
@@ -22,12 +23,17 @@ impl Drop for Process {
     }
 }
 
+/// A port of its own for every server. They are below the range the system assigns by itself, so no
+/// other test or outgoing connection can take the port before the server listens on it.
 fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    static NEXT: AtomicU16 = AtomicU16::new(20_000);
+    loop {
+        let port = NEXT.fetch_add(1, Ordering::Relaxed);
+        assert!(port < 32_000, "no free port");
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
 }
 
 struct Stack {
@@ -85,7 +91,8 @@ async fn start(valkey: &str, mock_env: &[(&str, &str)]) -> Stack {
     for url in [format!("{}/health", stack.api), format!("{}/", stack.mock)] {
         let mut ready = false;
         for _ in 0..600 {
-            if stack.http.get(&url).send().await.is_ok() {
+            let answer = stack.http.get(&url).send().await;
+            if answer.is_ok_and(|a| a.status().is_success()) {
                 ready = true;
                 break;
             }
@@ -151,6 +158,35 @@ impl Stack {
             .1;
         assert_eq!(paid["webhook"], 200);
         (payment, checkout["order"].as_str().unwrap().to_string())
+    }
+
+    /// The mock's only subscription.
+    async fn subscription(&self) -> String {
+        let page = self.mock_page().await;
+        let id = page.split("<li>sub_").nth(1).unwrap();
+        format!("sub_{}", id.split(':').next().unwrap())
+    }
+
+    /// A paid charge of the subscription; returns the payment id.
+    async fn charge(&self) -> String {
+        let url = format!("{}/renew/{}", self.mock, self.subscription().await);
+        let (status, charge) = self.send(self.http.post(url)).await;
+        assert_eq!((status, &charge["webhook"]), (200, &json!(200)));
+        charge["payment"].as_str().unwrap().to_string()
+    }
+
+    /// First charge date of the subscription started by the payment.
+    async fn subscription_start(&self, payment: &str) -> String {
+        let customer = self.mock_payment(payment).await["customerId"].clone();
+        let url = format!(
+            "{}/v2/customers/{}/subscriptions/{}",
+            self.mock,
+            customer.as_str().unwrap(),
+            self.subscription().await
+        );
+        let (status, subscription) = self.send(self.http.get(url).bearer_auth("test_mock")).await;
+        assert_eq!(status, 200, "{subscription}");
+        subscription["startDate"].as_str().unwrap().to_string()
     }
 
     /// Buys a new token; returns the token and the payment id.
@@ -230,6 +266,21 @@ impl Stack {
     }
 }
 
+fn now() -> i64 {
+    let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    since_epoch.as_secs() as i64
+}
+
+/// `YYYY-MM-DD` (UTC), from Python so that it does not depend on the code under test.
+fn utc_date(secs: i64) -> String {
+    let code = "import sys, time; print(time.strftime('%Y-%m-%d', time.gmtime(int(sys.argv[1]))))";
+    let out = Command::new("python3")
+        .args(["-c", code, &secs.to_string()])
+        .output()
+        .unwrap();
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
 fn token_id(token: &str) -> &str {
     token.split('_').nth(1).unwrap()
 }
@@ -259,7 +310,7 @@ async fn withdrawals_refund_in_full_and_keep_no_name() {
 
     // Renewal of the same token
     let (renewal, _) = stack.pay(Some(token_id(&token)), false).await;
-    assert_eq!(stack.token_end(&token), first_end + 31 * 86_400);
+    assert_eq!(stack.token_end(&token), first_end + 31 * DAY);
 
     let (status, list) = stack.get("/v1/withdrawals", &token).await;
     assert_eq!(status, 200, "{list}");
@@ -280,7 +331,7 @@ async fn withdrawals_refund_in_full_and_keep_no_name() {
         assert_confirmation(&answer, "open");
     }
     assert!(stack.mock_payment(&renewal).await["amountRefunded"].is_null());
-    assert_eq!(stack.token_end(&token), first_end + 31 * 86_400);
+    assert_eq!(stack.token_end(&token), first_end + 31 * DAY);
     let open = stack.cli(&["withdrawals", "list"]);
     let token_reference = format!("pk_{}", token_id(&token));
     assert!(
@@ -415,41 +466,52 @@ async fn a_failed_refund_stays_open_for_the_operator() {
 }
 
 #[tokio::test]
-async fn a_subscription_charge_only_loses_the_time_it_added() {
+async fn a_subscription_never_costs_paid_time() {
     let Some(valkey) = valkey_url() else { return };
     let stack = start(&valkey, &[]).await;
     let (token, first) = stack.buy(false).await;
-    // Renewed as a subscription while there is still time left
+    // Renewed as a subscription while there is still time left: the first charge waits for its end
     let (renewal, _) = stack.pay(Some(token_id(&token)), true).await;
-    let page = stack.mock_page().await;
-    let subscription = page.split("<li>sub_").nth(1).unwrap();
-    let subscription = format!("sub_{}", subscription.split(':').next().unwrap());
+    let paid_until = stack.token_end(&token);
+    assert!(paid_until > now() + 61 * DAY);
+    assert_eq!(
+        stack.subscription_start(&renewal).await,
+        utc_date(paid_until)
+    );
 
-    // 20 days are left when the first charge comes: it adds less than its 31 days
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64;
-    let before = now + 20 * 86_400;
+    // A charge that comes early (20 days left) adds its full 31 days
+    let before = now() + 20 * DAY;
     stack.set_token_end(&token, before);
-    let (status, charge) = stack
-        .send(
-            stack
-                .http
-                .post(format!("{}/renew/{subscription}", stack.mock)),
-        )
-        .await;
-    assert_eq!((status, &charge["webhook"]), (200, &json!(200)));
-    let charge = charge["payment"].as_str().unwrap();
-    assert!(![first.as_str(), renewal.as_str()].contains(&charge));
-    assert!(stack.token_end(&token) > before + 10 * 86_400);
+    let charge = stack.charge().await;
+    assert!(![&first, &renewal].contains(&&charge));
+    assert_eq!(stack.token_end(&token), before + 31 * DAY);
 
-    let (status, answer) = stack.withdraw(&token, charge).await;
+    // Its withdrawal takes exactly that away again
+    let (status, answer) = stack.withdraw(&token, &charge).await;
     assert_eq!(status, 200, "{answer}");
     assert_confirmation(&answer, "refunded");
     assert_eq!(stack.token_end(&token), before);
     assert_eq!(stack.get("/v1/token", &token).await.0, 200);
     stack.assert_name_not_kept();
+}
+
+#[tokio::test]
+async fn grace_days_of_a_subscription_do_not_add_up() {
+    let Some(valkey) = valkey_url() else { return };
+    let stack = start(&valkey, &[]).await;
+    let (token, payment) = stack.buy(true).await;
+    assert_eq!(
+        stack.subscription_start(&payment).await,
+        utc_date(stack.token_end(&token))
+    );
+
+    // On the day the paid time ends, then with the three grace days left: always 31 + 3 days
+    for left in [0, 3 * DAY] {
+        stack.set_token_end(&token, now() + left);
+        stack.charge().await;
+        let ends_in = stack.token_end(&token) - now();
+        assert!((ends_in - 34 * DAY).abs() < 60, "{left}: {ends_in}");
+    }
 }
 
 #[tokio::test]
@@ -486,32 +548,21 @@ async fn withdrawing_a_renewal_keeps_what_a_later_charge_paid_for() {
     let stack = start(&valkey, &[]).await;
     let (token, _) = stack.buy(true).await;
     let (renewal, _) = stack.pay(Some(token_id(&token)), false).await;
-    let page = stack.mock_page().await;
-    let subscription = page.split("<li>sub_").nth(1).unwrap();
-    let subscription = format!("sub_{}", subscription.split(':').next().unwrap());
 
-    // At the first charge the renewal's 31 days are still left: the charge adds only the grace days
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64;
-    stack.set_token_end(&token, now + 31 * 86_400);
-    let (_, charge) = stack
-        .send(
-            stack
-                .http
-                .post(format!("{}/renew/{subscription}", stack.mock)),
-        )
-        .await;
-    let charge = charge["payment"].as_str().unwrap();
+    // The first charge comes while the renewal's 31 days are still left
+    stack.set_token_end(&token, now() + 31 * DAY);
+    let charge = stack.charge().await;
     let charged_to = stack.token_end(&token);
+    assert!((charged_to - now() - 62 * DAY).abs() < 60);
 
+    // Without the renewal the charge still pays for 31 days from now plus the grace days
     let (status, answer) = stack.withdraw(&token, &renewal).await;
     assert_eq!(status, 200, "{answer}");
-    assert_eq!(stack.token_end(&token), charged_to);
-    // The charge now carries that time, so withdrawing it leaves nothing
-    let (status, answer) = stack.withdraw(&token, charge).await;
+    let left = stack.token_end(&token) - now();
+    assert!((left - 34 * DAY).abs() < 60, "{left}");
+    // Withdrawing the charge as well leaves nothing
+    let (status, answer) = stack.withdraw(&token, &charge).await;
     assert_eq!(status, 200, "{answer}");
-    assert!(stack.token_end(&token) <= charged_to - 34 * 86_400 + 60);
+    assert!(stack.token_end(&token) <= now());
     assert_eq!(stack.get("/v1/token", &token).await.0, 401);
 }

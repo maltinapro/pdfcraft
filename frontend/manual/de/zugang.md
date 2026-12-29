@@ -4,7 +4,7 @@ description: Kostenlose Version mit Wasserzeichen oder gekaufter Zugang: Token k
 slug: zugang
 counterpart: access
 order: 11
-updated: 2026-12-27
+updated: 2026-12-29
 legal: true
 ---
 
@@ -139,7 +139,7 @@ Unter „Anderen Tarif oder neues Token kaufen“ kaufen Sie ein neues Token. Da
 
 ## Abonnement {#access-subscription}
 
-Beim Kauf können Sie den Haken „Als Abonnement: automatisch nach Ablauf erneut zahlen (jederzeit hier kündbar)“ setzen. Dann zahlen Sie am Ende jeder Laufzeit automatisch wieder, zum selben Preis. Ihr Token verlängert sich dabei von selbst.
+Beim Kauf können Sie den Haken „Als Abonnement: automatisch nach Ablauf erneut zahlen (jederzeit hier kündbar)“ setzen. Dann zahlen Sie am Ende jeder Laufzeit automatisch wieder, zum selben Preis. Ihr Token verlängert sich dabei von selbst. Hat es beim Abschluss noch Restlaufzeit, wird erst danach wieder abgebucht.
 
 Bei einem Abonnement steht auf der Seite „Abonnement aktiv: Das Token verlängert sich automatisch.“. Sonst steht dort „Kein laufendes Abonnement.“.
 
