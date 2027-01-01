@@ -14,6 +14,14 @@ permissions:
   contents: read
 
 jobs:
+  automation-scripts:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+
   frontend:
     runs-on: ubuntu-26.04
     defaults:
@@ -224,10 +232,10 @@ jobs:
           ! helm template pdfcraft deploy/helm/pdfcraft -f deploy/helm/pdfcraft/values-production.yaml \
             --set backend.valkeySecret= --set backend.serviceTokensSecret=
 
-  # The only CI check the ruleset of main requires. Add new jobs to needs here, not in the settings.
+  # The CI aggregate required by main's ruleset (deps-gate is separate). Add CI jobs to needs here.
   ci-ok:
     if: always() # A skipped required check counts as passed.
-    needs: [frontend, openapi, backend, deny, einvoice, helm-lint, browser, images]
+    needs: [frontend, openapi, backend, deny, einvoice, helm-lint, browser, images, automation-scripts]
     runs-on: ubuntu-26.04
     steps:
       - name: All jobs succeeded

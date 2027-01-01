@@ -61,6 +61,8 @@ Customer system ──POST /v1/invoices (purchased token)──> same engine, no
 
 Details: [Architecture and Extending](docs/10-architecture-and-extending.md).
 
+Dependency PRs use a base-branch policy gate (`deps-gate`); auto-merge is opt-in via `DEPS_AUTOMERGE=on`. Setup and maintainer approval: [dependency automation](docs/10-architecture-and-extending.md#dependency-gate-e13-05).
+
 ## API at a glance
 
 | Endpoint | Auth | Purpose |
