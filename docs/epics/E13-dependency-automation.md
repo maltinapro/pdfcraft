@@ -106,7 +106,7 @@ Order: 01, 02 and 03 first (any order) → 04 → 05 → 06 → 07 → 08 → 09
 - [ ] **E13-02 Bot app, secrets and Copilot trigger test** – [#337](https://github.com/maltinapro/pdfcraft/issues/337)
 - [x] **E13-03 Tests that make unattended merges safe** – [#338](https://github.com/maltinapro/pdfcraft/issues/338)
 - [ ] **E13-04 Dependabot replaces Renovate** – [#339](https://github.com/maltinapro/pdfcraft/issues/339)
-- [ ] **E13-05 Policy gate and auto-merge** – [#340](https://github.com/maltinapro/pdfcraft/issues/340)
+- [x] **E13-05 Policy gate and auto-merge** – [#340](https://github.com/maltinapro/pdfcraft/issues/340) (implemented; owner ruleset setup and live merge drills pending)
 - [ ] **E13-06 Prepare Copilot for this repository** – [#341](https://github.com/maltinapro/pdfcraft/issues/341)
 - [ ] **E13-07 Copilot repairs failed dependency PRs** – [#342](https://github.com/maltinapro/pdfcraft/issues/342)
 - [ ] **E13-08 Automatic releases** – [#343](https://github.com/maltinapro/pdfcraft/issues/343)
@@ -326,6 +326,8 @@ updates:
 - No more PRs by Renovate.
 
 ### E13-05 Policy gate and auto-merge
+
+Implemented by `.github/workflows/deps-gate.yml` and `.github/scripts/deps_policy.py`; tests run in `automation-scripts` under `ci-ok`. See [setup and local validation](../10-architecture-and-extending.md#dependency-gate-e13-05). Unlike the initial sketch below, approval invalidation runs before metadata retrieval, checkout explicitly pins the base SHA, and concurrency is job-scoped so skipped label events cannot replace a pending gate run. Incomplete API/patch data fails closed and only verified bot commits receive the bot exemption. **Owner action still pending:** require `deps-gate` beside `ci-ok` after merge, then perform the live drills with the app and `DEPS_AUTOMERGE` (start with `off`).
 
 **Why:** the workflow decides whether a PR may merge itself and sets the required status `deps-gate`.
 

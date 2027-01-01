@@ -22,7 +22,7 @@ GitHub issues are created **phase by phase** (epic issue + one sub-issue per tas
 | [E10](epics/E10-landing-static-pages.md) | Landing and static pages | 4 | E07-01 | done |
 | [E11](epics/E11-distinct-pdf-designs.md) | Distinct PDF designs | 4 | – | done (E11-01…05) |
 | [E12](epics/E12-code-review.md) | Code review and maintenance | 4 | – (E12-06 after E08, E09) | in progress (E12-01 report done: [docs/17](17-code-review.md)) |
-| [E13](epics/E13-dependency-automation.md) | Automated dependency updates and releases | 5 | – | open |
+| [E13](epics/E13-dependency-automation.md) | Automated dependency updates and releases | 5 | – | in progress (E13-03/05 implemented; gate ruleset setup and live drills pending) |
 
 Phase 1 = small, independent quick wins. Phase 2 = new user-facing features. Phase 3 = only when users ask for it. Phase 4 = UI/UX redesign and clearly different PDF designs, following the [design guide](16-design-guide.md), plus a code review (E12). Phase 5 = operations: automatic dependency updates, repairs and releases (E13).
 

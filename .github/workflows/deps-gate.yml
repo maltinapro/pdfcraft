@@ -1,0 +1,85 @@
+name: Dependency gate
+
+# The workflow and script come from the base branch, never from the PR head.
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, labeled, unlabeled]
+
+permissions: {}
+
+jobs:
+  gate:
+    if: github.event.label == null || github.event.label.name == 'deps:approved'
+    # Skipped classification-label events must not replace a pending synchronize run.
+    concurrency:
+      group: deps-gate-${{ github.event.pull_request.number }}
+    runs-on: ubuntu-26.04
+    environment: automation
+    permissions:
+      contents: read
+    env:
+      PR: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      REPO: ${{ github.repository }}
+      ACTION: ${{ github.event.action }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: actions/create-github-app-token@v3
+        id: app
+        with:
+          client-id: ${{ vars.BOT_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+      - name: Invalidate earlier approval
+        if: github.event.action == 'synchronize'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          [ "$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)" = "$HEAD_SHA" ]
+          gh pr edit "$PR" -R "$REPO" --remove-label deps:approved
+      - uses: dependabot/fetch-metadata@v3
+        id: meta
+        if: github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]'
+        with:
+          github-token: ${{ steps.app.outputs.token }}
+      - name: Decide
+        id: policy
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_LOGIN: ${{ steps.app.outputs.app-slug }}[bot]
+          GROUP: ${{ steps.meta.outputs.dependency-group }}
+          UPDATES: ${{ steps.meta.outputs.updated-dependencies-json }}
+        run: python3 .github/scripts/deps_policy.py
+      - name: Label and auto-merge
+        if: steps.policy.outputs.class != 'none'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          CLASS: ${{ steps.policy.outputs.class }}
+          GATE: ${{ steps.policy.outputs.gate }}
+          ENABLED: ${{ vars.DEPS_AUTOMERGE }}
+        run: |
+          [ "$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)" = "$HEAD_SHA" ]
+          for other in auto security manual; do
+            [ "$other" = "$CLASS" ] || gh pr edit "$PR" -R "$REPO" --remove-label "deps:$other"
+          done
+          gh pr edit "$PR" -R "$REPO" --add-label "deps:$CLASS"
+          if [ "$GATE" = success ] && [ "$CLASS" != manual ] && [ "$ENABLED" = on ]; then
+            gh pr merge "$PR" -R "$REPO" --auto --squash --match-head-commit "$HEAD_SHA"
+          else
+            auto_merge=$(gh api "repos/$REPO/pulls/$PR" --jq '.auto_merge != null')
+            if [ "$auto_merge" = true ]; then
+              gh pr merge "$PR" -R "$REPO" --disable-auto
+            fi
+          fi
+      - name: Report the required status
+        if: always() && steps.app.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GATE: ${{ job.status == 'success' && steps.policy.outputs.gate || 'failure' }}
+          REASON: ${{ steps.policy.outputs.reason || 'Dependency gate workflow failed.' }}
+        run: |
+          gh api "repos/$REPO/statuses/$HEAD_SHA" \
+            -f state="$GATE" -f context=deps-gate -f description="${REASON:0:140}"
