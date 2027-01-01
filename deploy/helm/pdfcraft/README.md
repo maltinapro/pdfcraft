@@ -12,7 +12,7 @@ helm upgrade --install pdfcraft oci://ghcr.io/maltinapro/charts/pdfcraft \
   --version 0.1.0 -n pdfcraft --create-namespace -f pdfcraft/values-production.yaml
 ```
 
-As a dependency of another chart, set `fullnameOverride` so the resource names do not clash with the parent's. CI runs `helm lint` and `helm template` for both values files (`.github/workflows/helm-lint.yml`), and the release workflow publishes the chart as an OCI chart with the release version (see "Releasing").
+As a dependency of another chart, set `fullnameOverride` so the resource names do not clash with the parent's. CI runs `helm lint` and `helm template` for both values files (`helm-lint` in `.github/workflows/ci.yml`), and the release workflow publishes the chart as an OCI chart with the release version (see "Releasing").
 
 ## Demo system
 
@@ -56,7 +56,7 @@ Actions → "Release images" → Run workflow, with `tag` (for example `dev`) an
 - `ghcr.io/maltinapro/pdfcraft-backend`
 - `ghcr.io/maltinapro/pdfcraft-frontend` (built with an empty `VITE_API_BASE_URL`, so it calls `/v1` on its own host)
 
-Both images are **multi-arch** (`linux/amd64` and `linux/arm64`) under a single tag. The backend is compiled natively on a GitHub-hosted ARM runner (`ubuntu-24.04-arm`) instead of QEMU, which would take hours for Rust/Typst; the frontend build stage always runs on the build machine because its output is architecture independent. `helm-lint.yml` lints the chart on pull requests that touch `deploy/`.
+Both images are **multi-arch** (`linux/amd64` and `linux/arm64`) under a single tag. The backend is compiled natively on a GitHub-hosted ARM runner (`ubuntu-24.04-arm`) instead of QEMU, which would take hours for Rust/Typst; the frontend build stage always runs on the build machine because its output is architecture independent. The `helm-lint` CI job checks the chart on every pull request and push to `main`.
 
 **One-time step:** new GHCR packages are private. Make both images public so the cluster can pull without credentials: GitHub → your profile → Packages → the package → Package settings → Change visibility → Public. If you keep them private, create an image pull secret and add `imagePullSecrets` to the chart (not supported yet).
 

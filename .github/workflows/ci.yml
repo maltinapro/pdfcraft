@@ -7,7 +7,7 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -126,3 +126,44 @@ jobs:
       - name: Validate the corpus with Mustang
         # validateExpectValid exits non-zero as soon as one file is invalid
         run: java -jar "Mustang-CLI-$MUSTANG_VERSION.jar" --action validateExpectValid --directory "$CORPUS_DIR" --disable-file-logging
+
+  helm-lint:
+    runs-on: ubuntu-26.04
+    env:
+      # Dummy values: the chart requires the Anubis key pair
+      KEYS: --set anubis.privateKeyHex=00 --set anubis.publicKeyHex=00
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+      - run: helm lint deploy/helm/pdfcraft -f deploy/helm/pdfcraft/values-demo.yaml $KEYS
+      - run: helm template pdfcraft deploy/helm/pdfcraft -f deploy/helm/pdfcraft/values-demo.yaml $KEYS
+      # Production values: /v1 only (no frontend, Anubis or free tokens), HPA, PDB, NetworkPolicy, ServiceMonitor
+      - run: helm lint deploy/helm/pdfcraft -f deploy/helm/pdfcraft/values-production.yaml
+      - run: helm template pdfcraft deploy/helm/pdfcraft -f deploy/helm/pdfcraft/values-production.yaml
+      - name: Production values with the Ingress and the chart's own Valkey
+        run: |
+          helm template pdfcraft deploy/helm/pdfcraft -f deploy/helm/pdfcraft/values-production.yaml \
+            --set ingress.enabled=true --set valkey.enabled=true --set backend.valkeySecret= > /tmp/production-valkey.yaml
+          grep -q 'name: pdfcraft-valkey' /tmp/production-valkey.yaml
+      - name: Production values as a dependency (fullnameOverride)
+        run: |
+          helm template pdfcraft deploy/helm/pdfcraft -f deploy/helm/pdfcraft/values-production.yaml \
+            --set fullnameOverride=fedi-pdfcraft > /tmp/production-override.yaml
+          ! grep -q 'name: pdfcraft-backend' /tmp/production-override.yaml
+      - name: An install without any token source is rejected
+        run: |
+          ! helm template pdfcraft deploy/helm/pdfcraft -f deploy/helm/pdfcraft/values-production.yaml \
+            --set backend.valkeySecret= --set backend.serviceTokensSecret=
+
+  # The only CI check the ruleset of main requires. Add new jobs to needs here, not in the settings.
+  ci-ok:
+    if: always() # A skipped required check counts as passed.
+    needs: [frontend, openapi, backend, deny, einvoice, helm-lint]
+    runs-on: ubuntu-26.04
+    steps:
+      - name: All jobs succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          # images may be skipped once E13-03 adds it (it only runs for dependency or Dockerfile changes).
+          jq -e 'to_entries | all(.value.result == "success" or (.key == "images" and .value.result == "skipped"))' <<< "$RESULTS"
