@@ -226,6 +226,18 @@ Frontend: `react`/`vite` (app), `marked` (dev dependency, build time only: rende
 - The owner must enable the dependency graph, Dependabot alerts and security updates, uninstall the Renovate app and close the old dashboard (#73). After merging, check each ecosystem's Dependabot log and verify that the Docker log includes `valkey/valkey` and `techarohq/anubis` from the Helm values; if not, move the chart directory to a `helm` ecosystem entry.
 - Floating image tags do not receive patch PRs; release builds pull them fresh. Dependabot does not update runner, Node or Java versions, the CI Valkey service, the pinned Mustang CLI or `@redocly/cli`; E13-09 tracks these and npm transitive lockfile updates.
 
+### Copilot environment and repair prompt (E13-06)
+
+`.github/workflows/copilot-setup-steps.yml` prepares Node 26, npm workspace dependencies, Chromium with its OS dependencies, Rust stable with clippy/rustfmt, and compiled backend tests (`cargo test --locked --no-run`). It uses npm/Rust caches and a health-checked Valkey service. `VALKEY_URL` is exported through `GITHUB_ENV` for subsequent backend tests; job-level `env` is not a supported Copilot setup customization. The single job must remain named `copilot-setup-steps`, with read-only repository permissions and a 30-minute timeout. No production secrets are needed.
+
+The workflow runs on PRs changing its own file. After it is on `main`, Copilot uses it before sessions and it can be started manually under **Actions → Copilot Setup Steps → Run workflow**. Setup compiles tests but does not execute them or replace `ci-ok`. `.github/prompts/deps-autofix.md` supplies the bounded repair instructions for E13-07 (#342); adding the prompt does not yet trigger automatic repairs.
+
+**Owner configuration and acceptance checks:**
+1. Read [Risks the owner accepts](epics/E13-dependency-automation.md#risks-the-owner-accepts) and GitHub's warning before changing **Settings → Copilot → Copilot in the cloud → Require approval for workflow runs**. Turn it off only if unreviewed Copilot pushes may run Actions unattended. If left on, each push still needs **Approve and run workflows**. Keep automation secrets restricted to the `main`-only `automation` environment (E13-02).
+2. Under **Settings → Actions → General → Workflow permissions**, select **Read repository contents**.
+3. Optionally enable **Settings → Pull requests → Policies → Automatically enroll pull requests in Copilot Agent Merge**, with **Fix failing checks** and the Copilot policy **Enable automations**. This covers human-opened PRs, not Dependabot PRs.
+4. After merge, run the setup workflow manually and confirm it is green. In a test PR, ask Copilot to run `cd backend && cargo test --locked` and `cd frontend && npm test` without additional installation. Check the session logs and confirm a Copilot push starts CI without an approval click if step 1 was enabled. Record links to these live checks; local validation cannot establish them.
+
 ### Dependency gate (E13-05)
 
 `.github/workflows/deps-gate.yml` runs on `pull_request_target` for `main`, checks out only the trusted base SHA (without persisted credentials), and runs `.github/scripts/deps_policy.py`. No PR code is checked out or executed. The Python standard-library policy reads PRs, every commit (including paginated file lists), and complete old/new dependency manifests through `gh api`. Missing/truncated data fails closed. Only verified commits authored by the PR's bot and committed by that bot or GitHub's `web-flow` receive the bot exemption; unsigned or unmatched commits go through the repair limits.

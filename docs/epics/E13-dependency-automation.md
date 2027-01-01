@@ -107,7 +107,7 @@ Order: 01, 02 and 03 first (any order) → 04 → 05 → 06 → 07 → 08 → 09
 - [x] **E13-03 Tests that make unattended merges safe** – [#338](https://github.com/maltinapro/pdfcraft/issues/338)
 - [ ] **E13-04 Dependabot replaces Renovate** – [#339](https://github.com/maltinapro/pdfcraft/issues/339)
 - [x] **E13-05 Policy gate and auto-merge** – [#340](https://github.com/maltinapro/pdfcraft/issues/340) (implemented; owner ruleset setup and live merge drills pending)
-- [ ] **E13-06 Prepare Copilot for this repository** – [#341](https://github.com/maltinapro/pdfcraft/issues/341)
+- [x] **E13-06 Prepare Copilot for this repository** – [#341](https://github.com/maltinapro/pdfcraft/issues/341) (implemented; owner settings and live setup/test-PR checks pending)
 - [ ] **E13-07 Copilot repairs failed dependency PRs** – [#342](https://github.com/maltinapro/pdfcraft/issues/342)
 - [ ] **E13-08 Automatic releases** – [#343](https://github.com/maltinapro/pdfcraft/issues/343)
 - [ ] **E13-09 Updates Dependabot cannot see** – [#344](https://github.com/maltinapro/pdfcraft/issues/344)
@@ -461,6 +461,8 @@ Transitive `0.x` crates are fine: Cargo only picks versions their parents allow.
 - The workflow contains no checkout of the PR head.
 
 ### E13-06 Prepare Copilot for this repository
+
+Implemented by `.github/workflows/copilot-setup-steps.yml` and `.github/prompts/deps-autofix.md`, with safety checks in `.github/scripts/test_copilot_setup.py`. The workflow adds a Valkey health check and exports `VALKEY_URL` through `GITHUB_ENV` so later backend tests can use the service. See [owner configuration and live acceptance checks](../10-architecture-and-extending.md#copilot-environment-and-repair-prompt-e13-06). Owner settings, the manual workflow run after merge, and the test-PR drill remain pending.
 
 **Why:** Copilot can only repair what it can build. Without preparation it spends its time installing tools.
 
