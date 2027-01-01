@@ -1,6 +1,6 @@
 name: Typst packages
 
-# Renovate cannot see backend/vendor/typst-packages (typst/packages has no tags), so this workflow
+# Dependabot cannot see backend/vendor/typst-packages (typst/packages has no tags), so this workflow
 # compares them with https://github.com/typst/packages every Monday. When a package we import has a
 # newer version, backend/tools/update_typst_packages.py vendors it (with its transitive imports), the
 # render tests run, and a pull request is opened. Needs "Allow GitHub Actions to create and approve

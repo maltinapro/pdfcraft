@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks and updates the vendored Typst packages in backend/vendor/typst-packages.
 
-Renovate cannot see them (they come from https://github.com/typst/packages, which has no tags), so this
+Dependabot cannot see them (they come from https://github.com/typst/packages, which has no tags), so this
 tool compares them with `packages/preview/<name>` there.
 
 Packages imported by our own Typst files (frontend/src/template, marketing/flyer) are the roots. A newer

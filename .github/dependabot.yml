@@ -1,0 +1,113 @@
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /frontend # npm workspace: covers packages/design and packages/editor
+    schedule:
+      interval: daily # Monday to Friday
+      time: "05:00"
+      timezone: Europe/Berlin
+    cooldown:
+      default-days: 3 # not used for security updates
+    commit-message:
+      prefix: "chore(deps)"
+    open-pull-requests-limit: 10
+    groups:
+      frontend-security:
+        applies-to: security-updates
+        patterns: ["*"]
+      frontend:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: cargo
+    directory: /backend
+    schedule:
+      interval: daily
+      time: "05:00"
+      timezone: Europe/Berlin
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: "chore(deps)"
+    open-pull-requests-limit: 10
+    allow:
+      - dependency-type: all # also transitive crates
+    groups: # the first matching group wins
+      backend-security:
+        applies-to: security-updates
+        patterns: ["*"]
+      typst: # changes the PDF output: never merged automatically
+        patterns: ["typst", "typst-*"]
+      backend-patch:
+        patterns: ["*"]
+        update-types: [patch]
+      backend-minor:
+        patterns: ["*"]
+        update-types: [minor]
+        # A minor update of a 0.x crate is breaking.
+        exclude-patterns:
+          - axum
+          - base64
+          - encoding_rs
+          - hayro-svg
+          - lopdf
+          - prometheus-client
+          - rand
+          - reqwest
+          - resvg
+          - serde_norway
+          - sha2
+          - tiny-skia
+          - tower-http
+          - tracing
+          - tracing-subscriber
+          - usvg
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: daily
+      time: "05:00"
+      timezone: Europe/Berlin
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
+      actions:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directories: [/backend, /frontend, /deploy/helm/pdfcraft]
+    schedule:
+      interval: daily
+      time: "05:00"
+      timezone: Europe/Berlin
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      images:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: daily
+      time: "05:00"
+      timezone: Europe/Berlin
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      compose-images:
+        patterns: ["*"]
+        update-types: [minor, patch]
