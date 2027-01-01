@@ -179,8 +179,11 @@ try {
           await page.goto(`${baseUrl}/app/?capture=${language}-${theme}-${width}-${routeName}#/${route}`, { waitUntil: 'networkidle' })
           await page.locator('.app-header').waitFor()
           if (route === 'invoice') {
-            const radius = await page.locator('.editor-footer-actions .btn').first().evaluate((button) => getComputedStyle(button).borderRadius)
-            if (radius !== '9999px') throw new Error(`Editor base styles missing at ${language}/${theme}/${width}: button radius is ${radius}`)
+            const style = await page.locator('.editor-footer-actions .btn').first().evaluate((button) => {
+              const computed = getComputedStyle(button)
+              return { radius: computed.borderRadius, expected: computed.getPropertyValue('--radius-full').trim() }
+            })
+            if (!style.expected || style.radius !== style.expected) throw new Error(`Editor base styles missing at ${language}/${theme}/${width}: ${JSON.stringify(style)}`)
           }
           if (route === 'documents/screenshot-letter') {
             // The issued PDF is rendered from the snapshot and the stamp card shows the stored image
