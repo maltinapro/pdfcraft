@@ -4,7 +4,7 @@ Derived from the business plan ("Businessplan PDFCraft", digitalrechnung.jetzt, 
 
 Status: `open` · `in progress` · `done`. After every finished epic or issue, update this file and the epic file. Conventions and GitHub workflow: [epics/README.md](epics/README.md).
 
-GitHub issues are created **phase by phase** (epic issue + one sub-issue per task, labels `epic` / `task` / `phase-N`). Created so far: phase 1 (E01 #101, E02 #105, E03 #108), phase 2 (E04 #136, E05 #142), phase 3 (E06 #150) and phase 4 (E07 #160, E08 #166, E09 #175, E10 #180, E11 #184, E12 #190), each with its sub-issues.
+GitHub issues are created **phase by phase** (epic issue + one sub-issue per task, labels `epic` / `task` / `phase-N`). Created so far: phase 1 (E01 #101, E02 #105, E03 #108), phase 2 (E04 #136, E05 #142), phase 3 (E06 #150), phase 4 (E07 #160, E08 #166, E09 #175, E10 #180, E11 #184, E12 #190) and phase 5 (E13 #335), each with its sub-issues.
 
 ## Epics
 
@@ -22,8 +22,9 @@ GitHub issues are created **phase by phase** (epic issue + one sub-issue per tas
 | [E10](epics/E10-landing-static-pages.md) | Landing and static pages | 4 | E07-01 | done |
 | [E11](epics/E11-distinct-pdf-designs.md) | Distinct PDF designs | 4 | – | done (E11-01…05) |
 | [E12](epics/E12-code-review.md) | Code review and maintenance | 4 | – (E12-06 after E08, E09) | in progress (E12-01 report done: [docs/17](17-code-review.md)) |
+| [E13](epics/E13-dependency-automation.md) | Automated dependency updates and releases | 5 | – | open |
 
-Phase 1 = small, independent quick wins. Phase 2 = new user-facing features. Phase 3 = only when users ask for it. Phase 4 = UI/UX redesign and clearly different PDF designs, following the [design guide](16-design-guide.md), plus a code review (E12).
+Phase 1 = small, independent quick wins. Phase 2 = new user-facing features. Phase 3 = only when users ask for it. Phase 4 = UI/UX redesign and clearly different PDF designs, following the [design guide](16-design-guide.md), plus a code review (E12). Phase 5 = operations: automatic dependency updates, repairs and releases (E13).
 
 ## Current state (what already exists)
 
