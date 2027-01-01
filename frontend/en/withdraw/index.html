@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>Withdraw from contract — digitalrechnung.jetzt</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="shortcut icon" href="/favicon.ico" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta name="theme-color" content="#241259" />
+    <link rel="alternate" hreflang="de" href="https://digitalrechnung.jetzt/vertrag-widerrufen/" />
+    <link rel="stylesheet" href="/src/landing.css" />
+    <link rel="stylesheet" href="/src/withdraw.css" />
+  </head>
+  <body>
+    <!-- site-header -->
+    <main class="legal withdraw" id="main">
+      <h1>Withdraw from contract</h1>
+      <p lang="de"><a href="/vertrag-widerrufen/" hreflang="de">Vertrag auf Deutsch widerrufen</a></p>
+      <p>
+        You can withdraw from the purchase of a token within 14 days without giving a reason
+        (<a href="/widerruf.html">withdrawal policy, German</a>). You always get the full amount back, even if you
+        have already used the token.
+      </p>
+      <p>We send no e-mails: you get the acknowledgement of receipt immediately as a PDF download.</p>
+      <noscript>
+        <p class="notice">
+          This function needs JavaScript. You can also write to
+          <a href="mailto:hello@maltina.pro">hello@maltina.pro</a>.
+        </p>
+      </noscript>
+
+      <div id="withdraw-flow" hidden>
+        <h2>With your token</h2>
+        <p>
+          The refund goes back immediately and automatically to the means of payment you used. A token stored in
+          this browser is already filled in.
+        </p>
+        <form id="token-form" method="post">
+          <label for="token">Token</label>
+          <input id="token" name="token" type="password" autocomplete="off" spellcheck="false" required />
+          <button class="button secondary" type="submit">Show payments</button>
+        </form>
+        <p id="token-status" role="status"></p>
+
+        <form id="payment-form" method="post" hidden>
+          <fieldset id="payments">
+            <legend>Which payment do you withdraw from?</legend>
+          </fieldset>
+          <label for="name">Your name</label>
+          <input id="name" name="name" maxlength="200" autocomplete="name" required aria-describedby="name-hint" />
+          <p class="hint" id="name-hint">It only appears in your confirmation and is not stored.</p>
+          <p class="form-error" role="alert"></p>
+          <button class="button" type="submit">Confirm withdrawal</button>
+        </form>
+
+        <details id="without-token">
+          <summary>Withdraw without a token</summary>
+          <p>
+            Enter the payment ID (<code>tr_…</code>, it is on your receipt) or the start of the token
+            (<code>pk_…</code>, up to the second underscore). We record your withdrawal immediately, check it and
+            refund the full amount by hand. Until then the token keeps working.
+          </p>
+          <form id="manual-form" method="post">
+            <label for="reference">Payment ID or start of the token</label>
+            <input id="reference" name="reference" maxlength="200" autocomplete="off" spellcheck="false" required />
+            <label for="manual-name">Your name</label>
+            <input id="manual-name" name="name" maxlength="200" autocomplete="name" required aria-describedby="manual-name-hint" />
+            <p class="hint" id="manual-name-hint">It only appears in your confirmation and is not stored.</p>
+            <p class="form-error" role="alert"></p>
+            <button class="button" type="submit">Confirm withdrawal</button>
+          </form>
+          <p>If you have neither, write to <a href="mailto:hello@maltina.pro">hello@maltina.pro</a>.</p>
+        </details>
+      </div>
+
+      <section id="confirmation" tabindex="-1" aria-labelledby="confirmation-title" hidden>
+        <h2 id="confirmation-title">Acknowledgement of receipt</h2>
+        <p class="notice" id="confirmation-status"></p>
+        <dl>
+          <dt>Received</dt>
+          <dd id="confirmation-received"></dd>
+          <dt>Reference</dt>
+          <dd id="confirmation-reference"></dd>
+          <dt>Your declaration</dt>
+          <dd id="confirmation-declaration"></dd>
+        </dl>
+        <div id="pdf-ready">
+          <p>
+            The confirmation is downloaded as a PDF. <strong>Keep it:</strong> because we do not store your name,
+            we cannot issue it with your name again later.
+          </p>
+          <button class="button" type="button" id="download">Download PDF</button>
+        </div>
+        <div id="pdf-missing" hidden>
+          <p>
+            The PDF could not be created. Your withdrawal has been received anyway.
+            <strong>Print or save this page.</strong>
+          </p>
+          <button class="button" type="button" id="print">Print page</button>
+        </div>
+        <p><button class="button secondary" type="button" id="back">Back to the form</button></p>
+      </section>
+
+      <p class="home-link"><a href="/">To the start page</a></p>
+    </main>
+    <!-- site-footer -->
+    <script type="module" src="/src/withdraw.ts"></script>
+  </body>
+</html>

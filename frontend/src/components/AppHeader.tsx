@@ -55,6 +55,9 @@ export function AppHeader({ title, route = '', unsaved = 0, children, editor = f
             <a className="help-link" href={manualHref(lang)}>
               <AppIcon name="help" size={18} /> {tr('Hilfe und Anleitungen', 'Help and guides')}
             </a>
+            <a className="withdraw-link" href={tr('/vertrag-widerrufen/', '/en/withdraw/')}>
+              {tr('Vertrag widerrufen', 'Withdraw from contract')}
+            </a>
           </div>
         </details>
       </div>

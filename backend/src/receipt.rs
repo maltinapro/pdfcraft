@@ -66,7 +66,7 @@ fn unavailable() -> ApiError {
 
 /// Like the token check of the other `/v1` endpoints, but an expired purchased token that is still
 /// retained is accepted: it can fetch its receipts and nothing else.
-pub async fn auth(mut req: Request, next: Next) -> Response {
+pub async fn auth(req: Request, next: Next) -> Response {
     if !config::get().receipts_enabled() {
         return ApiError::new(
             StatusCode::NOT_FOUND,
@@ -75,6 +75,21 @@ pub async fn auth(mut req: Request, next: Next) -> Response {
         )
         .into_response();
     }
+    retained_token_auth(
+        req,
+        next,
+        "receipts need the purchased token of the payment",
+    )
+    .await
+}
+
+/// Accepts a purchased token, also an expired one that is still retained (for receipts and
+/// withdrawals, see `withdrawal.rs`).
+pub(crate) async fn retained_token_auth(
+    mut req: Request,
+    next: Next,
+    denied: &'static str,
+) -> Response {
     if !store::is_configured() {
         return crate::v1::store_unavailable().into_response();
     }
@@ -87,7 +102,7 @@ pub async fn auth(mut req: Request, next: Next) -> Response {
         Ok(None) => {
             crate::metrics::auth_failure("invalid_token");
             tracing::warn!(event = "auth_failed", reason = "invalid_token");
-            crate::v1::unauthorized("receipts need the purchased token of the payment")
+            crate::v1::unauthorized(denied)
         }
         Ok(Some(client)) => {
             req.extensions_mut().insert(client.clone());
@@ -183,7 +198,7 @@ pub async fn pdf(
 
 /// The metadata that describes the sale: of the payment itself, or for a subscription charge of its
 /// subscription (which Mollie keeps after it was cancelled).
-async fn metadata_of(payment: &Value) -> Result<Value, ApiError> {
+pub(crate) async fn metadata_of(payment: &Value) -> Result<Value, ApiError> {
     if str_at(payment, &["metadata", "product"]).is_some() {
         return Ok(payment["metadata"].clone());
     }
@@ -258,7 +273,7 @@ fn receipt_of(
 }
 
 /// Mollie amounts are strings with two decimals (`"2.90"`).
-fn cents_of(value: &str) -> Option<i64> {
+pub(crate) fn cents_of(value: &str) -> Option<i64> {
     let (euros, cents) = value.split_once('.')?;
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     if !digits(euros) || euros.len() > 9 || !digits(cents) || cents.len() != 2 {
@@ -302,10 +317,16 @@ pub(crate) fn unix_time(iso: &str) -> Option<i64> {
 }
 
 /// Calendar date in Germany (CET / CEST) of such a time.
-fn german_day(iso: &str) -> Option<(i32, u32, u32)> {
+pub(crate) fn german_day(iso: &str) -> Option<(i32, u32, u32)> {
     let utc = unix_time(iso)?;
-    let day_of = |ts: i64| valid_date(&crate::interest::iso(ts.div_euclid(DAY)));
-    let year = day_of(utc)?.0;
+    valid_date(&crate::interest::iso(
+        (utc + german_offset(utc)?).div_euclid(DAY),
+    ))
+}
+
+/// Offset of German time to UTC (seconds) at this moment: 2 h in summer time, otherwise 1 h.
+pub(crate) fn german_offset(utc: i64) -> Option<i64> {
+    let year = valid_date(&crate::interest::iso(utc.div_euclid(DAY)))?.0;
     // Summer time: from the last Sunday of March to the last Sunday of October, 01:00 UTC
     let change = |month| {
         let last = crate::interest::days((year, month, 31));
@@ -313,7 +334,7 @@ fn german_day(iso: &str) -> Option<(i32, u32, u32)> {
         (last - (last + 4).rem_euclid(7)) * DAY + 3600
     };
     let summer = (change(3)..change(10)).contains(&utc);
-    day_of(utc + if summer { 7200 } else { 3600 })
+    Some(if summer { 7200 } else { 3600 })
 }
 
 fn data(receipt: &Receipt, seller: &ReceiptSeller, en: bool) -> Value {

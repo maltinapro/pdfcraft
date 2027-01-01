@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AppHeader } from './AppHeader'
 import { Receipts } from './Receipts'
-import { Banner, Button, Card, EmptyState } from '@maltinapro/pdfcraft-design'
+import { Banner, Button, ButtonLink, Card, EmptyState } from '@maltinapro/pdfcraft-design'
 import { loadPaidToken, savePaidToken, type PaidToken } from '../lib/api'
 import { downloadBlob, friendlyError, tr, uiLocale, useLang } from '@maltinapro/pdfcraft-editor'
 import {
@@ -258,6 +258,13 @@ export function BuyPage({ unsaved }: Props) {
     </p>
   )
 
+  // § 356a BGB: a static page of its own, so it also works without the app
+  const withdrawLink = (
+    <ButtonLink variant="tonal" href={tr('/vertrag-widerrufen/', '/en/withdraw/')}>
+      {tr('Vertrag widerrufen', 'Withdraw from contract')}
+    </ButtonLink>
+  )
+
   return (
     <div className="app app-scroll">
       <AppHeader title={tr('Zugang kaufen', 'Buy access')} route="buy" unsaved={unsaved} />
@@ -318,8 +325,8 @@ export function BuyPage({ unsaved }: Props) {
             <input type="checkbox" checked={waiver} onChange={(e) => setWaiver(e.target.checked)} />
             <span>
               {tr(
-                'Ich verlange ausdrücklich, dass die Leistung sofort nach dem Kauf beginnt. Mir ist bekannt, dass ich mein Widerrufsrecht bei vollständiger Vertragserfüllung verliere und bei einem Widerruf vor vollständiger Erfüllung Wertersatz für die bereits erbrachte Leistung zahle (nur für Verbraucher).',
-                'I expressly request that the service starts immediately after purchase. I know that I lose my right of withdrawal once the contract is fully performed, and that I pay compensation for the service already provided if I withdraw before (consumers only).',
+                'Ich verlange ausdrücklich, dass die Leistung sofort nach dem Kauf beginnt. Mir ist bekannt, dass ich mein Widerrufsrecht bei vollständiger Vertragserfüllung verliere. Widerrufe ich vorher, erhalte ich den vollen Betrag zurück (nur für Verbraucher).',
+                'I expressly request that the service starts immediately after purchase. I know that I lose my right of withdrawal once the contract is fully performed. If I withdraw before, I get the full amount back (consumers only).',
               )}
             </span>
           </label>
@@ -369,6 +376,7 @@ export function BuyPage({ unsaved }: Props) {
                 </Button>
               )}
               <Button variant="text" onClick={forget}>{tr('Aus diesem Browser entfernen', 'Remove from this browser')}</Button>
+              {withdrawLink}
             </div>
             {/* The key reloads the list after a renewal */}
             {receipts && <Receipts key={`${paid.token}:${expiresAt}`} token={paid.token} highlight={fresh || renewed} />}
@@ -416,6 +424,7 @@ export function BuyPage({ unsaved }: Props) {
           </details>
         )}
         {!paid && restoreCard}
+        {!paid && <div className="card-actions">{withdrawLink}</div>}
       </main>
     </div>
   )

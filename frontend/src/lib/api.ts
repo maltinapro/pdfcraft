@@ -16,9 +16,10 @@ import {
 import { fetchWithTimeout, RequestTimeoutError, SHORT_TIMEOUT_MS } from './fetchTimeout'
 import { API_BASE_URL } from './config'
 import { reportClientError } from './clientErrors'
+import { loadPaidToken, savePaidToken, type PaidToken } from './paidToken'
 
-export { API_BASE_URL, ApiError, ValidationError }
-export type { RenderedPdf }
+export { API_BASE_URL, ApiError, ValidationError, loadPaidToken, savePaidToken }
+export type { RenderedPdf, PaidToken }
 
 // Development shortcut: a token created with `pdfcraft-backend tokens create-free`
 const DEV_TOKEN = import.meta.env.VITE_API_TOKEN as string | undefined
@@ -32,37 +33,6 @@ interface StoredToken {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-const PAID_TOKEN_KEY = 'pdfcraft.paidToken'
-
-/** A purchased token (`pk_…`); it is used instead of the free token while it is valid. */
-export interface PaidToken {
-  token: string
-  expiresAt: number
-  plan: string
-  limitPerMinute: number
-}
-
-export function loadPaidToken(): PaidToken | null {
-  try {
-    const raw = localStorage.getItem(PAID_TOKEN_KEY)
-    const stored: unknown = raw ? JSON.parse(raw) : null
-    if (!isRecord(stored) || typeof stored.token !== 'string' || !stored.token.startsWith('pk_')) return null
-    if (!Number.isFinite(stored.expiresAt) || typeof stored.plan !== 'string' || !Number.isFinite(stored.limitPerMinute)) return null
-    return stored as unknown as PaidToken
-  } catch {
-    return null
-  }
-}
-
-export function savePaidToken(token: PaidToken | null) {
-  try {
-    if (token) localStorage.setItem(PAID_TOKEN_KEY, JSON.stringify(token))
-    else localStorage.removeItem(PAID_TOKEN_KEY)
-  } catch {
-    // storage unavailable
-  }
 }
 
 // Set when the server rejected the purchased token (revoked or expired early): use the free token

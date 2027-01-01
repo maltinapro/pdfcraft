@@ -25,6 +25,8 @@ See also: [Tokens and Rate Limiting](05-tokens-and-rate-limiting.md) for key man
 | `GET /v1/token` | any token | Kind (`free`, `paid`, `service`), plan, limit, end date (`null` for service tokens) and `subscription` flag of the calling token |
 | `POST /v1/subscription/cancel` | purchased token | Cancels the Mollie subscription of the token (stays valid until its end) |
 | `GET /v1/receipts`, `GET /v1/receipts/{paymentId}` | purchased token (also expired) | Payments of the token and their receipts as PDF, see [Receipts](#receipts) |
+| `GET /v1/withdrawals`, `POST /v1/withdrawals` | purchased token (also expired or blocked) | Withdrawal (§ 356a BGB) with automatic full refund, see [Withdrawals](#withdrawals) |
+| `POST /v1/withdrawals/manual` | none | Withdrawal without a token: recorded for the operator, see [Withdrawals](#withdrawals) |
 | `POST /v1/invoices` | token | One invoice → PDF |
 | `POST /v1/invoices/bulk` | token | Many invoices → ZIP of PDFs |
 | `POST /v1/documents/bulk` | token | Many documents of one type → ZIP of PDFs |
@@ -112,6 +114,44 @@ A small-amount invoice (§ 33 UStDV) for every payment of a purchased token: fir
 | `409 receipt_unavailable` | Not paid, not in EUR, more than 250.00 € or not a PDFCraft payment |
 | `400 invalid_request` | `lang` is not `de` or `en` |
 | `429`, `502 payment_upstream_error`, `503` | Rate limit, Mollie failed, backend busy or store unavailable |
+
+## Withdrawals
+
+Electronic withdrawal function of § 356a BGB, used by the pages `/vertrag-widerrufen/` and `/en/withdraw/`. All three endpoints answer `404 not_found` when no `MOLLIE_API_KEY` is set; they keep working when sales are switched off. They have rate limits of their own (20 requests per minute and token, 10 per minute for all requests without a token), so PDF generation cannot block a withdrawal. Behaviour and operator tasks: [guide 12](12-paid-tokens-mollie.md#withdrawal--356a-bgb).
+
+`GET /v1/withdrawals` lists the payments of the token whose withdrawal period still runs, newest first. `until` is the last day of the period, `amount` / `currency` are `null` when Mollie cannot be reached, `withdrawn` is `null`, `refunded` or `open`:
+
+```json
+{ "payments": [{ "paymentId": "tr_WDqYK6vllg", "date": "2026-12-27", "until": "2027-01-11", "amount": "2.90", "currency": "EUR", "withdrawn": null }] }
+```
+
+`POST /v1/withdrawals` with `{ "paymentId": "tr_…", "name": "…", "lang": "de" | "en" }` withdraws one of them. `POST /v1/withdrawals/manual` with `{ "reference": "tr_… or pk_<id>", "name": "…", "lang": "de" | "en" }` only records it. Both answer the confirmation of receipt (`Cache-Control: no-store`):
+
+```json
+{
+  "reference": "tr_WDqYK6vllg",
+  "receivedAt": "2026-12-27T10:00:00Z",
+  "receivedText": "27.12.2026, 11:00:00 Uhr (MEZ)",
+  "status": "refunded",
+  "statusText": "…",
+  "declaration": "Hiermit widerrufe ich, …",
+  "fileName": "widerruf-eingangsbestaetigung-tr_WDqYK6vllg.pdf",
+  "pdf": "<base64>"
+}
+```
+
+`status` is `refunded` or `open` (the operator has to finish it). `pdf` is `null` if the PDF could not be rendered; the texts are then the confirmation. Sending the same payment again only returns a confirmation again; nothing is refunded twice. The name is only written into the answer: it is not stored or logged.
+
+| Error | Meaning |
+| --- | --- |
+| `400 invalid_name` | Name empty, longer than 200 characters, more than one line or containing a token |
+| `400 invalid_reference` | Manual withdrawal: neither a payment id nor `pk_<id>` |
+| `400 invalid_request` | Body is not the expected JSON |
+| `401 unauthorized` | `GET`/`POST /v1/withdrawals`: no or unknown token |
+| `404 unknown_payment` | Not a payment of this token (same answer for foreign and unknown ids) |
+| `409 withdrawal_period_over` | The period is over; contact hello@maltina.pro |
+| `429 rate_limited`, `429 withdrawal_limit` | Rate limit; too many open manual withdrawals (500) |
+| `503` | Valkey unavailable |
 
 ## Postage stamps (Internetmarke)
 

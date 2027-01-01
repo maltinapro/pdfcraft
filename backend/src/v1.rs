@@ -105,6 +105,14 @@ pub fn router() -> Router {
         .route("/receipts", get(crate::receipt::list))
         .route("/receipts/{paymentId}", get(crate::receipt::pdf))
         .layer(middleware::from_fn(crate::receipt::auth));
+    // Withdrawals too; without a token they are only recorded
+    let withdrawals = Router::new()
+        .route(
+            "/withdrawals",
+            get(crate::withdrawal::list).post(crate::withdrawal::create),
+        )
+        .layer(DefaultBodyLimit::max(4096))
+        .layer(middleware::from_fn(crate::withdrawal::auth));
     // Free tokens are issued against an Anubis pass instead of a token
     // Purchases (Mollie): only answer while `Config::mollie_enabled`
     Router::new()
@@ -120,6 +128,11 @@ pub fn router() -> Router {
         .route("/tokens/claim", get(crate::mollie::claim))
         .merge(protected)
         .merge(receipts)
+        .merge(withdrawals)
+        .route(
+            "/withdrawals/manual",
+            post(crate::withdrawal::manual).layer(DefaultBodyLimit::max(4096)),
+        )
 }
 
 pub(crate) fn presented_key(req: &Request) -> Option<String> {

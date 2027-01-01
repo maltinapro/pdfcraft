@@ -285,6 +285,17 @@ a {
   color: var(--color-on-surface);
 }
 
+/* § 356a BGB: the withdrawal function must be prominent */
+.site-footer a.site-footer-withdraw {
+  display: inline-flex;
+  margin-bottom: var(--space-1);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-full);
+  color: var(--color-primary);
+  font-weight: var(--weight-title);
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

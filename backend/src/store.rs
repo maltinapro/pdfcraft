@@ -343,34 +343,72 @@ fn expire_at(kind: Kind, until: u64) -> u64 {
     }
 }
 
-/// Extends a paid token by `add_secs` (from its current end, or from now if it already
-/// expired). Returns the new end, or `None` if the id is unknown (e.g. past retention).
-pub async fn extend_paid_token(id: &str, add_secs: u64) -> Result<Option<u64>, Unavailable> {
+/// Extends a paid token by `ARGV[1]` seconds from its current end (or from now if it already expired),
+/// at least to `ARGV[2]` (a subscription charge; 0 otherwise). `ARGV[5]` is the term field of the payment
+/// (may be empty): a payment that has one was applied before and changes nothing. `ARGV[6]`/`ARGV[7]`
+/// store its date. Returns the end, or 0 if there is no such paid token.
+const EXTEND_SCRIPT: &str = r#"
+if redis.call('HGET', KEYS[1], 'kind') ~= 'paid' then return 0 end
+local ends = tonumber(redis.call('HGET', KEYS[1], 'until')) or 0
+if ARGV[5] ~= '' and redis.call('HEXISTS', KEYS[1], ARGV[5]) == 1 then return ends end
+local secs, at_least, now = tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3])
+local paid = tonumber(redis.call('HGET', KEYS[1], 'paid'))
+if not paid then
+  -- From before the paid time was recorded: what a charge finds left within the grace days is grace
+  local only_grace = at_least > 0 and ends <= at_least - secs
+  paid = only_grace and now or ends
+end
+local from = math.max(paid, now)
+local new_end = math.max(math.max(ends, now) + secs, at_least)
+redis.call('HSET', KEYS[1], 'until', new_end, 'paid', from + secs)
+if at_least > 0 then redis.call('HSET', KEYS[1], 'charged', at_least) end
+if ARGV[5] ~= '' then
+  redis.call('HSET', KEYS[1], ARGV[5], string.format('%d %d', from, from + secs), ARGV[6], ARGV[7])
+end
+redis.call('EXPIREAT', KEYS[1], new_end + tonumber(ARGV[4]))
+return new_end
+"#;
+
+/// A paid Mollie payment: its id and `paidAt`.
+#[derive(Clone, Copy)]
+pub struct Payment<'a> {
+    pub id: &'a str,
+    pub paid_at: &'a str,
+}
+
+async fn extend(
+    id: &str,
+    add_secs: u64,
+    at_least: u64,
+    payment: Option<Payment<'_>>,
+) -> Result<Option<u64>, Unavailable> {
     if parse_token(&format!("pk_{id}_00")).is_none() {
         return Ok(None);
     }
-    let key = format!("{TOKEN_PREFIX}{id}");
-    let mut c = conn()?;
-    let (kind, until): (Option<String>, Option<u64>) = redis::cmd("HMGET")
-        .arg(&key)
-        .arg(&["kind", "until"])
-        .query_async(&mut c)
+    let new_until: u64 = redis::Script::new(EXTEND_SCRIPT)
+        .key(format!("{TOKEN_PREFIX}{id}"))
+        .arg(add_secs)
+        .arg(at_least)
+        .arg(now())
+        .arg(config::get().paid_retention_days * 86_400)
+        .arg(payment.map_or_else(String::new, |p| format!("{TERM_FIELD}{}", p.id)))
+        .arg(payment.map_or_else(String::new, |p| format!("{PAYMENT_FIELD}{}", p.id)))
+        .arg(payment.map_or("", |p| p.paid_at))
+        .invoke_async(&mut conn()?)
         .await
         .map_err(unavailable)?;
-    if kind.as_deref() != Some("paid") {
-        return Ok(None);
-    }
-    let new_until = until.unwrap_or(0).max(now()) + add_secs;
-    let mut pipe = redis::pipe();
-    pipe.atomic()
-        .hset(&key, "until", new_until.to_string())
-        .ignore();
-    pipe.cmd("EXPIREAT")
-        .arg(&key)
-        .arg(expire_at(Kind::Paid, new_until))
-        .ignore();
-    pipe.query_async::<()>(&mut c).await.map_err(unavailable)?;
-    Ok(Some(new_until))
+    Ok((new_until != 0).then_some(new_until))
+}
+
+/// Extends a paid token by `add_secs` (from its current end, or from now if it already
+/// expired). Returns the new end, or `None` if the id is unknown (e.g. past retention). The same
+/// payment never extends a token twice.
+pub async fn extend_paid_token(
+    id: &str,
+    add_secs: u64,
+    payment: Option<Payment<'_>>,
+) -> Result<Option<u64>, Unavailable> {
+    extend(id, add_secs, 0, payment).await
 }
 
 /// Valid end of the token `pf_<id>_<secret>` (unix seconds) if it still exists and the secret
@@ -406,57 +444,139 @@ pub async fn paid_token_exists(id: &str) -> Result<bool, Unavailable> {
     Ok(kind.as_deref() == Some("paid"))
 }
 
-/// Moves a paid token's end to `until` if that is later than the current end.
-pub async fn extend_paid_token_to(id: &str, until: u64) -> Result<Option<u64>, Unavailable> {
+/// Extends a paid token for a subscription charge: by `add_secs` like any other payment, but at least
+/// to `at_least` (the period from now plus the grace days). Time that was still left is kept, and the
+/// grace days do not add up over the charges.
+pub async fn extend_paid_token_by_charge(
+    id: &str,
+    add_secs: u64,
+    at_least: u64,
+    payment: Payment<'_>,
+) -> Result<Option<u64>, Unavailable> {
+    extend(id, add_secs, at_least, Some(payment)).await
+}
+
+/// Takes the unused time of a payment (term field `ARGV[1]`) from a paid token; the terms after it move
+/// forward. A payment without a recorded term (`ARGV[2]` = its length in seconds) counts as the one
+/// before the first recorded term. The time a subscription charge gave as grace goes with the charge
+/// (`ARGV[4]` = 1), otherwise it stays. A token without paid time left ends now.
+const WITHDRAW_SCRIPT: &str = r#"
+if redis.call('HGET', KEYS[1], 'kind') ~= 'paid' then return 0 end
+local ends = tonumber(redis.call('HGET', KEYS[1], 'until')) or 0
+local paid = tonumber(redis.call('HGET', KEYS[1], 'paid')) or ends
+local now, charge = tonumber(ARGV[3]), ARGV[4] == '1'
+local function term(value)
+  local from, to = string.match(value or '', '^(%d+) (%d+)$')
+  return tonumber(from), tonumber(to)
+end
+local others, first = {}, paid
+local fields = redis.call('HGETALL', KEYS[1])
+for i = 1, #fields, 2 do
+  if string.sub(fields[i], 1, #ARGV[6]) == ARGV[6] and fields[i] ~= ARGV[1] then
+    local from, to = term(fields[i + 1])
+    if from and to > from then
+      others[#others + 1] = { fields[i], from, to }
+      first = math.min(first, from)
+    end
+  end
+end
+local from, to = term(redis.call('HGET', KEYS[1], ARGV[1]) or '')
+if not from then from, to = first - tonumber(ARGV[2]), first end
+redis.call('HSET', KEYS[1], ARGV[1], '0 0')
+local unused = math.max(to - math.max(from, now), 0)
+if ends <= now or (unused == 0 and not charge) then return ends end
+for _, other in ipairs(others) do
+  if other[2] >= to then
+    redis.call('HSET', KEYS[1], other[1], string.format('%d %d', other[2] - unused, other[3] - unused))
+  end
+end
+paid = paid - unused
+local new_end = paid
+if charge or paid <= now then
+  redis.call('HDEL', KEYS[1], 'charged')
+else
+  new_end = math.max(paid, math.min(tonumber(redis.call('HGET', KEYS[1], 'charged')) or 0, ends))
+end
+if paid <= now then new_end = now end
+redis.call('HSET', KEYS[1], 'until', new_end, 'paid', paid)
+redis.call('EXPIREAT', KEYS[1], new_end + tonumber(ARGV[5]))
+return new_end
+"#;
+
+/// Removes the unused time of a payment from a token (withdrawal). `unrecorded_secs` is the full term of
+/// a payment from before the terms were recorded (0 otherwise). A token without paid time left ends now:
+/// it no longer works, but is kept for the usual retention (receipts).
+pub async fn withdraw_term(
+    id: &str,
+    payment_id: &str,
+    unrecorded_secs: u64,
+    charge: bool,
+) -> Result<Option<u64>, Unavailable> {
     if parse_token(&format!("pk_{id}_00")).is_none() {
         return Ok(None);
     }
-    let key = format!("{TOKEN_PREFIX}{id}");
-    let mut c = conn()?;
-    let (kind, current): (Option<String>, Option<u64>) = redis::cmd("HMGET")
-        .arg(&key)
-        .arg(&["kind", "until"])
-        .query_async(&mut c)
+    let new_until: u64 = redis::Script::new(WITHDRAW_SCRIPT)
+        .key(format!("{TOKEN_PREFIX}{id}"))
+        .arg(format!("{TERM_FIELD}{payment_id}"))
+        .arg(unrecorded_secs)
+        .arg(now())
+        .arg(u8::from(charge))
+        .arg(config::get().paid_retention_days * 86_400)
+        .arg(TERM_FIELD)
+        .invoke_async(&mut conn()?)
         .await
         .map_err(unavailable)?;
-    if kind.as_deref() != Some("paid") {
-        return Ok(None);
-    }
-    let new_until = current.unwrap_or(0).max(until);
-    let mut pipe = redis::pipe();
-    pipe.atomic()
-        .hset(&key, "until", new_until.to_string())
-        .ignore();
-    pipe.cmd("EXPIREAT")
-        .arg(&key)
-        .arg(expire_at(Kind::Paid, new_until))
-        .ignore();
-    pipe.query_async::<()>(&mut c).await.map_err(unavailable)?;
-    Ok(Some(new_until))
+    Ok((new_until != 0).then_some(new_until))
 }
 
-/// Hash field of a paid token per Mollie payment: `r:<payment id>` = the payment date.
+/// Hash fields of a paid token per Mollie payment: `r:<payment id>` = the payment date,
+/// `t:<payment id>` = the time it paid for, as `<from> <to>` in unix seconds (`0 0` once withdrawn).
+/// The terms follow each other. For the token: `paid` = end of the paid time, `charged` = where the last
+/// subscription charge keeps the token valid to, including the grace days; `until` = the actual end.
 const PAYMENT_FIELD: &str = "r:";
+const TERM_FIELD: &str = "t:";
 const ADD_PAYMENT_SCRIPT: &str = r#"
 if redis.call('HGET', KEYS[1], 'kind') ~= 'paid' then return 0 end
 redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+if tonumber(ARGV[4]) > 0 then
+  local ends = tonumber(redis.call('HGET', KEYS[1], 'until'))
+  redis.call('HSETNX', KEYS[1], ARGV[3], string.format('%d %d', ends - tonumber(ARGV[4]), ends))
+  redis.call('HSET', KEYS[1], 'paid', ends)
+end
 return 1
 "#;
 
-/// Remembers a payment of a paid token (for its receipts). The entry is part of the token, so it has
-/// the same retention and is removed with it. `false` if there is no such paid token.
-pub async fn add_payment(id: &str, payment_id: &str, paid_at: &str) -> Result<bool, Unavailable> {
+/// Remembers the payment a paid token was just created with (for its receipts and withdrawal), with its
+/// term. The entry is part of the token, so it has the same retention and is removed with it. `false` if
+/// there is no such paid token.
+pub async fn add_payment(
+    id: &str,
+    payment: Payment<'_>,
+    term_secs: u64,
+) -> Result<bool, Unavailable> {
     if parse_token(&format!("pk_{id}_00")).is_none() {
         return Ok(false);
     }
     let added: i64 = redis::Script::new(ADD_PAYMENT_SCRIPT)
         .key(format!("{TOKEN_PREFIX}{id}"))
-        .arg(format!("{PAYMENT_FIELD}{payment_id}"))
-        .arg(paid_at)
+        .arg(format!("{PAYMENT_FIELD}{}", payment.id))
+        .arg(payment.paid_at)
+        .arg(format!("{TERM_FIELD}{}", payment.id))
+        .arg(term_secs)
         .invoke_async(&mut conn()?)
         .await
         .map_err(unavailable)?;
     Ok(added == 1)
+}
+
+/// Whether the time the payment paid for is recorded (not for payments from before this was tracked).
+pub async fn has_term(id: &str, payment_id: &str) -> Result<bool, Unavailable> {
+    redis::cmd("HEXISTS")
+        .arg(format!("{TOKEN_PREFIX}{id}"))
+        .arg(format!("{TERM_FIELD}{payment_id}"))
+        .query_async(&mut conn()?)
+        .await
+        .map_err(unavailable)
 }
 
 /// Payments of a token as `(payment id, payment date)`, newest first.
@@ -485,6 +605,183 @@ pub async fn has_payment(id: &str, payment_id: &str) -> Result<bool, Unavailable
         .query_async(&mut conn()?)
         .await
         .map_err(unavailable)
+}
+
+// Withdrawals (§ 356a BGB): a hash per payment id or token id with the time of receipt and the state,
+// and a set of the open ones. No name or contact data. Every script touches one key (cluster).
+const WITHDRAWAL_PREFIX: &str = "pdfcraft:withdrawal:";
+const OPEN_WITHDRAWALS: &str = "pdfcraft:withdrawals:open";
+
+/// `claim` is set once per payment by the automatic refund (or by the operator): a payment is never
+/// refunded twice. ARGV: time of receipt, claim, todo.
+const CLAIM_WITHDRAWAL_SCRIPT: &str = r#"
+redis.call('HSETNX', KEYS[1], 'received', ARGV[1])
+if redis.call('HSETNX', KEYS[1], 'claim', ARGV[2]) == 0 then return 0 end
+redis.call('HSET', KEYS[1], 'status', 'open', 'todo', ARGV[3])
+redis.call('PERSIST', KEYS[1])
+return 1
+"#;
+
+/// A withdrawal without a token is only recorded. An existing record is kept, except that a closed one
+/// is opened again if `ARGV[2]` is 1 (a token id can be withdrawn again for a later purchase).
+const RECORD_WITHDRAWAL_SCRIPT: &str = r#"
+if redis.call('HSETNX', KEYS[1], 'received', ARGV[1]) == 0 then
+  if ARGV[2] == '0' or redis.call('HGET', KEYS[1], 'status') == 'open' then return 0 end
+  redis.call('HSET', KEYS[1], 'received', ARGV[1])
+end
+redis.call('HSET', KEYS[1], 'status', 'open', 'todo', 'manual')
+redis.call('PERSIST', KEYS[1])
+return 1
+"#;
+
+#[derive(Debug)]
+pub struct Withdrawal {
+    /// Payment id (`tr_…`) or token id (`pk_<id>`)
+    pub reference: String,
+    pub received: u64,
+    /// `open`, `refunded` or `done` (by the operator)
+    pub status: String,
+    /// What is left for the operator: `manual` or a list of `refund`, `token`, `subscription`
+    pub todo: String,
+    pub claimed: bool,
+}
+
+pub async fn withdrawal(reference: &str) -> Result<Option<Withdrawal>, Unavailable> {
+    let (received, status, todo, claim): (
+        Option<u64>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) = redis::cmd("HMGET")
+        .arg(format!("{WITHDRAWAL_PREFIX}{reference}"))
+        .arg(&["received", "status", "todo", "claim"])
+        .query_async(&mut conn()?)
+        .await
+        .map_err(unavailable)?;
+    Ok(received.map(|received| Withdrawal {
+        reference: reference.to_string(),
+        received,
+        status: status.unwrap_or_else(|| "open".into()),
+        todo: todo.unwrap_or_default(),
+        claimed: claim.is_some(),
+    }))
+}
+
+/// Whether the refund of this payment has been taken over by a withdrawal.
+pub async fn is_withdrawn(payment_id: &str) -> Result<bool, Unavailable> {
+    redis::cmd("HEXISTS")
+        .arg(format!("{WITHDRAWAL_PREFIX}{payment_id}"))
+        .arg("claim")
+        .query_async(&mut conn()?)
+        .await
+        .map_err(unavailable)
+}
+
+/// Adds to the set of open withdrawals. Writers do this before the record is written (nothing is
+/// missed if the process stops) and again afterwards (`remove_open` may have run in between).
+async fn add_open(reference: &str) -> Result<(), Unavailable> {
+    redis::cmd("SADD")
+        .arg(OPEN_WITHDRAWALS)
+        .arg(reference)
+        .query_async(&mut conn()?)
+        .await
+        .map_err(unavailable)
+}
+
+/// Drops a reference without an open record from the set, and adds it again if a withdrawal was
+/// recorded meanwhile.
+async fn remove_open(reference: &str) -> Result<(), Unavailable> {
+    redis::cmd("SREM")
+        .arg(OPEN_WITHDRAWALS)
+        .arg(reference)
+        .query_async::<()>(&mut conn()?)
+        .await
+        .map_err(unavailable)?;
+    if withdrawal(reference)
+        .await?
+        .is_some_and(|w| w.status == "open")
+    {
+        add_open(reference).await?;
+    }
+    Ok(())
+}
+
+/// True if this call took over the refund of the payment.
+pub async fn claim_withdrawal(
+    reference: &str,
+    claim: &str,
+    todo: &str,
+) -> Result<bool, Unavailable> {
+    add_open(reference).await?;
+    let claimed: i64 = redis::Script::new(CLAIM_WITHDRAWAL_SCRIPT)
+        .key(format!("{WITHDRAWAL_PREFIX}{reference}"))
+        .arg(now())
+        .arg(claim)
+        .arg(todo)
+        .invoke_async(&mut conn()?)
+        .await
+        .map_err(unavailable)?;
+    if claimed == 1 {
+        add_open(reference).await?;
+    }
+    Ok(claimed == 1)
+}
+
+/// Records a withdrawal for the operator. False if it was already recorded.
+pub async fn record_withdrawal(reference: &str, reopen: bool) -> Result<bool, Unavailable> {
+    add_open(reference).await?;
+    let recorded: i64 = redis::Script::new(RECORD_WITHDRAWAL_SCRIPT)
+        .key(format!("{WITHDRAWAL_PREFIX}{reference}"))
+        .arg(now())
+        .arg(u8::from(reopen))
+        .invoke_async(&mut conn()?)
+        .await
+        .map_err(unavailable)?;
+    if recorded == 1 {
+        add_open(reference).await?;
+    }
+    Ok(recorded == 1)
+}
+
+/// Stores the new state. Open records are kept until they are done, others for the token retention
+/// (at least 30 days, longer than payments are accepted by the webhook).
+pub async fn set_withdrawal(reference: &str, status: &str, todo: &str) -> Result<(), Unavailable> {
+    let key = format!("{WITHDRAWAL_PREFIX}{reference}");
+    let mut c = conn()?;
+    redis::cmd("HSET")
+        .arg(&key)
+        .arg(&["status", status, "todo", todo])
+        .query_async::<()>(&mut c)
+        .await
+        .map_err(unavailable)?;
+    if status == "open" {
+        return Ok(());
+    }
+    redis::cmd("EXPIRE")
+        .arg(&key)
+        .arg(config::get().paid_retention_days.max(30) * 86_400)
+        .query_async::<()>(&mut c)
+        .await
+        .map_err(unavailable)?;
+    remove_open(reference).await
+}
+
+/// All open withdrawals, oldest first.
+pub async fn open_withdrawals() -> Result<Vec<Withdrawal>, Unavailable> {
+    let references: Vec<String> = redis::cmd("SMEMBERS")
+        .arg(OPEN_WITHDRAWALS)
+        .query_async(&mut conn()?)
+        .await
+        .map_err(unavailable)?;
+    let mut open = Vec::new();
+    for reference in references {
+        match withdrawal(&reference).await? {
+            Some(w) if w.status == "open" => open.push(w),
+            _ => remove_open(&reference).await?,
+        }
+    }
+    open.sort_by(|a, b| (a.received, &a.reference).cmp(&(b.received, &b.reference)));
+    Ok(open)
 }
 
 /// Stores a short-lived value (used for one-time token hand-over after a purchase).
@@ -516,6 +813,16 @@ pub async fn get_value(key: &str) -> Result<Option<String>, Unavailable> {
         .map_err(unavailable)
 }
 
+/// Keeps an existing key for another `ttl_secs`.
+pub async fn keep(key: &str, ttl_secs: u64) -> Result<(), Unavailable> {
+    redis::cmd("EXPIRE")
+        .arg(key)
+        .arg(ttl_secs)
+        .query_async::<()>(&mut conn()?)
+        .await
+        .map_err(unavailable)
+}
+
 pub async fn delete_key(key: &str) -> Result<(), Unavailable> {
     redis::cmd("DEL")
         .arg(key)
@@ -536,6 +843,42 @@ pub async fn mark_once(key: &str, ttl_secs: u64) -> Result<bool, Unavailable> {
         .await
         .map_err(unavailable)?;
     Ok(set.is_some())
+}
+
+/// State of a job that must run once.
+#[derive(Debug, PartialEq)]
+pub enum Job {
+    /// This call runs it, then calls `finish_job` (or deletes the key if it failed).
+    Started,
+    /// Another call is running it, or was interrupted less than the time limit ago.
+    Running,
+    Done,
+}
+
+/// Starts the job `key`. If its process dies, it can be started again after `limit_secs`.
+pub async fn start_job(key: &str, limit_secs: u64) -> Result<Job, Unavailable> {
+    let mut c = conn()?;
+    let set: Option<String> = redis::cmd("SET")
+        .arg(key)
+        .arg("running")
+        .arg("NX")
+        .arg("EX")
+        .arg(limit_secs)
+        .query_async(&mut c)
+        .await
+        .map_err(unavailable)?;
+    if set.is_some() {
+        return Ok(Job::Started);
+    }
+    Ok(match get_value(key).await?.as_deref() {
+        None | Some("running") => Job::Running,
+        Some(_) => Job::Done,
+    })
+}
+
+/// Remembers for `ttl_secs` that the job is done.
+pub async fn finish_job(key: &str, ttl_secs: u64) -> Result<(), Unavailable> {
+    put(key, "1", ttl_secs).await
 }
 
 pub async fn delete_token(id: &str) -> Result<bool, Unavailable> {
@@ -701,7 +1044,7 @@ fn arg_value(args: &[String], name: &str) -> Option<String> {
         .cloned()
 }
 
-fn die(msg: impl std::fmt::Display, code: i32) -> ! {
+pub(crate) fn die(msg: impl std::fmt::Display, code: i32) -> ! {
     eprintln!("{msg}");
     std::process::exit(code)
 }
@@ -807,7 +1150,7 @@ pub async fn run_cli(args: &[String]) -> bool {
         }
         Some("extend") => {
             let Some(id) = args.get(2) else { die(USAGE, 2) };
-            match extend_paid_token(id, days(30) * 86_400).await {
+            match extend_paid_token(id, days(30) * 86_400, None).await {
                 Ok(Some(until)) => println!("Token {id} is now valid until unix time {until}."),
                 Ok(None) => die(format!("no paid token with id {id}"), 1),
                 Err(_) => die("could not write to Valkey", 1),
@@ -935,25 +1278,64 @@ mod tests {
 
         // extending moves the end; unknown and free ids are not extended
         let end = token_until(&created.id).await.unwrap().unwrap();
-        let extended = extend_paid_token(&created.id, 86_400)
+        let extended = extend_paid_token(&created.id, 86_400, None)
             .await
             .unwrap()
             .unwrap();
         assert_eq!(extended, end + 86_400);
+        let paid = |id| Payment { id, paid_at: "" };
+        // a charge appends its term to the time left, and ends no earlier than its own target
         assert_eq!(
-            extend_paid_token_to(&created.id, end).await.unwrap(),
-            Some(extended)
+            extend_paid_token_by_charge(&created.id, 4, end, paid("tr_one"))
+                .await
+                .unwrap(),
+            Some(extended + 4)
         );
-        let later = extended + 10;
+        let later = extended + 14;
+        // the same payment never counts twice (a webhook call that is repeated)
+        for _ in 0..2 {
+            assert_eq!(
+                extend_paid_token_by_charge(&created.id, 4, later, paid("tr_two"))
+                    .await
+                    .unwrap(),
+                Some(later)
+            );
+        }
+        for _ in 0..2 {
+            assert_eq!(
+                extend_paid_token(&created.id, 5, Some(paid("tr_three")))
+                    .await
+                    .unwrap(),
+                Some(later + 5)
+            );
+        }
+        assert!(has_term(&created.id, "tr_two").await.unwrap());
+        assert!(!has_term(&created.id, "tr_other").await.unwrap());
+        // withdrawn: the charge takes its grace time with it, the later payment keeps its term
         assert_eq!(
-            extend_paid_token_to(&created.id, later).await.unwrap(),
-            Some(later)
+            withdraw_term(&created.id, "tr_two", 0, true).await.unwrap(),
+            Some(extended + 4 + 5)
+        );
+        for _ in 0..2 {
+            assert_eq!(
+                withdraw_term(&created.id, "tr_one", 0, true).await.unwrap(),
+                Some(extended + 5)
+            );
+        }
+        assert_eq!(
+            extend_paid_token_by_charge(&created.id, 4, later, paid("tr_two"))
+                .await
+                .unwrap(),
+            Some(extended + 5)
         );
         assert!(paid_token_exists(&created.id).await.unwrap());
-        assert_eq!(extend_paid_token("ffffffffffff", 5).await.unwrap(), None);
+        assert_eq!(
+            extend_paid_token("ffffffffffff", 5, None).await.unwrap(),
+            None
+        );
         let free = create_token(Kind::Free, "free", 5, 600).await.unwrap();
         assert!(!paid_token_exists(&free.id).await.unwrap());
-        assert_eq!(extend_paid_token(&free.id, 5).await.unwrap(), None);
+        assert_eq!(extend_paid_token(&free.id, 5, None).await.unwrap(), None);
 
         // expired tokens do not authenticate but stay readable (paid retention)
         let expired = create_token(Kind::Paid, "starter", 30, 0).await.unwrap();
@@ -966,18 +1348,28 @@ mod tests {
         let wrong = format!("pk_{}_{}", expired.id, "0".repeat(32));
         assert!(lookup_retained(&wrong).await.unwrap().is_none());
         assert!(lookup_retained(&free.token).await.unwrap().is_none());
-        assert!(
-            add_payment(&expired.id, "tr_old", "2026-01-01T10:00:00+00:00")
-                .await
-                .unwrap()
-        );
-        assert!(
-            add_payment(&expired.id, "tr_new", "2026-02-01T10:00:00+00:00")
-                .await
-                .unwrap()
-        );
-        assert!(!add_payment(&free.id, "tr_x", "").await.unwrap());
-        assert!(!add_payment("ffffffffffff", "tr_x", "").await.unwrap());
+        assert!(add_payment(
+            &expired.id,
+            Payment {
+                id: "tr_old",
+                paid_at: "2026-01-01T10:00:00+00:00"
+            },
+            0
+        )
+        .await
+        .unwrap());
+        assert!(add_payment(
+            &expired.id,
+            Payment {
+                id: "tr_new",
+                paid_at: "2026-02-01T10:00:00+00:00"
+            },
+            0
+        )
+        .await
+        .unwrap());
+        assert!(!add_payment(&free.id, paid("tr_x"), 0).await.unwrap());
+        assert!(!add_payment("ffffffffffff", paid("tr_x"), 0).await.unwrap());
         assert!(!paid_token_exists("ffffffffffff").await.unwrap());
         let listed: Vec<String> = payments(&expired.id)
             .await
@@ -1001,6 +1393,16 @@ mod tests {
         assert!(lookup(&created.token).await.unwrap().is_none());
         let active = count_active_tokens().await.unwrap();
         assert!(active.contains_key(&("free".to_string(), "free".to_string())));
+
+        // the set of open withdrawals never loses one with an open record
+        let reference = format!("tr_{}", random_hex(8));
+        assert!(record_withdrawal(&reference, false).await.unwrap());
+        remove_open(&reference).await.unwrap();
+        let open = open_withdrawals().await.unwrap();
+        assert!(open.iter().any(|w| w.reference == reference));
+        set_withdrawal(&reference, "done", "").await.unwrap();
+        let open = open_withdrawals().await.unwrap();
+        assert!(!open.iter().any(|w| w.reference == reference));
 
         // one-time markers and values
         let key = format!("pdfcraft:test:{}", random_hex(8));

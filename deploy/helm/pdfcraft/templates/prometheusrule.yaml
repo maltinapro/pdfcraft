@@ -45,4 +45,10 @@ spec:
           labels: { severity: critical }
           annotations:
             summary: The backend cannot reach Valkey (tokens/rate limits unavailable, /v1 answers 503)
+        - alert: PDFCraftOpenWithdrawals
+          expr: max(pdfcraft_withdrawals_open{namespace={{ .Release.Namespace | quote }}}) > 0
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: Withdrawals wait for the operator (pdfcraft-backend withdrawals list); refunds are due within 14 days
 {{- end }}

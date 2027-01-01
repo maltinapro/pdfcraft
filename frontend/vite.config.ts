@@ -93,6 +93,8 @@ export default defineConfig({
         datenschutz: resolve(import.meta.dirname, 'datenschutz.html'),
         agb: resolve(import.meta.dirname, 'agb.html'),
         widerruf: resolve(import.meta.dirname, 'widerruf.html'),
+        widerrufen: resolve(import.meta.dirname, 'vertrag-widerrufen/index.html'),
+        withdraw: resolve(import.meta.dirname, 'en/withdraw/index.html'),
         ...manualInputs(),
       },
       output: {

@@ -21,6 +21,8 @@ const INTERNAL_PAGES = new Set([
   '/app/',
   '/agb.html',
   '/widerruf.html',
+  '/vertrag-widerrufen/',
+  '/en/withdraw/',
   '/datenschutz.html',
   '/impressum.html',
   '/zugferd-rechnung-erstellen/',

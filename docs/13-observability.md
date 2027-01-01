@@ -80,7 +80,8 @@ Labels are bounded: `kind` (`free`/`paid`/`service`), `plan` (`free`, `service` 
 | `pdfcraft_typst_compile_seconds` | histogram | – | Typst compile + PDF export (without queueing) |
 | `pdfcraft_compile_slots`, `pdfcraft_compile_slots_in_use` | gauge | – | `MAX_CONCURRENT_COMPILES` and slots in use |
 | `pdfcraft_store_errors_total` | counter | – | failed Valkey operations |
-| `pdfcraft_mollie_events_total` | counter | `event`, `result` | Mollie webhook events (`event`: `purchase`, `renewal`, `cancel`, `other`; `result`: `ok`/`error`) |
+| `pdfcraft_mollie_events_total` | counter | `event`, `result` | Mollie webhook events (`event`: `purchase`, `renewal`, `cancel`, `other`) and automatic refunds of withdrawals (`refund`); `result`: `ok`/`error` |
+| `pdfcraft_withdrawals_open` | gauge | – | [withdrawals](12-paid-tokens-mollie.md#withdrawal--356a-bgb) the operator still has to handle (read from Valkey every minute; every replica reports the same value, use `max`). Alert `PDFCraftOpenWithdrawals` |
 | `pdfcraft_build_info` | gauge | `version`, `commit` | always 1; `version` is the release tag (build arg `APP_VERSION`, falls back to the crate version), `commit` the git SHA (`APP_COMMIT`, `unknown` for local builds). Shown as "Version" on the technical dashboard |
 
 Counters reset when a pod restarts; always use `rate()`/`increase()`.
@@ -116,7 +117,7 @@ metrics:
 
 - `PodMonitor` scrapes the backend (`metrics` port, `/metrics`) and, if enabled, Anubis (`METRICS_BIND`, funnel metrics such as challenges issued/validated). The chart adds no Service/Ingress port for metrics, so they stay cluster-internal.
 - With `metrics.serviceMonitor.enabled` (instead of `podMonitor`; enable only one) the chart creates a `ServiceMonitor` and a dedicated ClusterIP Service `<release>-backend-metrics` that carries only the metrics port; the API Service and the Ingress still never expose it. Combine it with `networkPolicy.metricsFrom` to let only Prometheus scrape the port.
-- `PrometheusRule` ships alerts: `PDFCraftBackendDown`, `PDFCraftHighErrorRate`, `PDFCraftSlowPdfGeneration`, `PDFCraftCompileSlotsSaturated`, `PDFCraftStoreErrors`.
+- `PrometheusRule` ships alerts: `PDFCraftBackendDown`, `PDFCraftHighErrorRate`, `PDFCraftSlowPdfGeneration`, `PDFCraftCompileSlotsSaturated`, `PDFCraftStoreErrors`, `PDFCraftOpenWithdrawals`.
 - Prometheus adds `namespace`, `pod` and `job` labels; queries in the dashboards/rules work across replicas via `sum`/`max`.
 
 ## Grafana dashboards
@@ -134,7 +135,7 @@ grafana:
 
 | Dashboard | Datasource | Content |
 | --- | --- | --- |
-| `PDFCraft / Business` | Prometheus | customers (valid paid tokens), tokens created, free → paid, PDFs per kind/plan, PDFs per free token and per paid token, token age at use (lifetime usage), rate limits, generation time per plan, Mollie events |
+| `PDFCraft / Business` | Prometheus | customers (valid paid tokens), tokens created, free → paid, PDFs per kind/plan, PDFs per free token and per paid token, token age at use (lifetime usage), rate limits, generation time per plan, Mollie events, open withdrawals |
 | `PDFCraft / Technical` | Prometheus | request rate, 5xx, latency per route, API errors, compile slots/queue/Typst time, PDF size, pod CPU/memory/restarts |
 | `PDFCraft / Logs` | Loki (+ Prometheus for the namespace variable) | log volume by level, events, rate limits per token, errors, generated invoices, page views from the nginx log |
 

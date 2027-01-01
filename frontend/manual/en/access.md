@@ -4,7 +4,7 @@ description: Free version with a watermark or bought access: buy a token, save i
 slug: access
 counterpart: zugang
 order: 11
-updated: 2026-12-27
+updated: 2026-12-29
 legal: true
 ---
 
@@ -65,9 +65,24 @@ The first box confirms that you have read the terms and the withdrawal policy an
 The second box is about your right of withdrawal. As a consumer you can usually withdraw from a purchase within 14 days. With this box you ask for your access to start right away. Then:
 
 - Once the service is fully provided, you lose your right of withdrawal.
-- If you withdraw before that, you pay a share for the time you already had access.
+- If you withdraw before that, you get the full amount back, even if you have already used the access.
 
 The details are in the [withdrawal policy (German)](/widerruf.html).
+
+### Withdrawing a purchase {#access-withdraw}
+
+Open [Withdraw from contract](/en/withdraw/). You also find the link at the bottom of every page and on the "Buy a token" page.
+
+1. The page fills in the stored token. Otherwise enter it yourself. Then you see the payments that can still be withdrawn.
+2. Choose the payment and enter your name.
+3. Tap "Confirm withdrawal".
+4. You get a confirmation of receipt as a PDF right away. Save it. We do not send an e-mail.
+
+We refund the full amount to your means of payment. The term from this payment ends, and so does a subscription it belongs to. If the refund does not work right away, the page says so, and we take care of it.
+
+Without the token, enter the payment ID (starts with `tr_`) or the beginning of the token (`pk_…`) on the same page. We handle this withdrawal by hand. If you have neither, write to [hello@maltina.pro](mailto:hello@maltina.pro).
+
+We do not store your name. It only appears in your confirmation.
 
 ## Saving your token {#access-save-token}
 
@@ -124,7 +139,7 @@ Under "Buy another plan or a new token" you buy a new token. The new token repla
 
 ## Subscription {#access-subscription}
 
-When you buy, you can tick "As a subscription: pay again automatically when it runs out (cancel here at any time)". Then you pay again automatically at the end of each period, at the same price. Your token renews by itself.
+When you buy, you can tick "As a subscription: pay again automatically when it runs out (cancel here at any time)". Then you pay again automatically at the end of each period, at the same price. Your token renews by itself. If it still has time left when you subscribe, the next charge only comes after that.
 
 With a subscription the page says "Subscription active: the token renews automatically.". Otherwise it says "No running subscription.".
 

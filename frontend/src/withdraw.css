@@ -1,0 +1,131 @@
+/* Withdrawal page (vertrag-widerrufen/ and en/withdraw/), on top of landing.css */
+.withdraw [hidden] {
+  display: none;
+}
+
+.withdraw form {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  margin: var(--space-4) 0;
+}
+
+.withdraw label {
+  font-weight: var(--weight-title);
+}
+
+.withdraw input:not([type='radio']) {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 480px;
+  min-height: 48px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-outline);
+  border-radius: var(--radius-m);
+  background: var(--color-surface);
+  color: var(--color-on-surface);
+  font: inherit;
+}
+
+.withdraw .button {
+  margin-top: var(--space-2);
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.withdraw .button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.withdraw fieldset {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.withdraw legend {
+  padding: 0;
+  font-weight: var(--weight-title);
+}
+
+.withdraw .choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--radius-m);
+  cursor: pointer;
+}
+
+.withdraw .choice:has(input:checked) {
+  border-color: var(--color-primary);
+  background: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+}
+
+.withdraw .choice input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 2px 0 0;
+  accent-color: var(--color-primary);
+}
+
+.withdraw .choice small {
+  display: block;
+  font-weight: var(--weight-body);
+  overflow-wrap: anywhere;
+}
+
+.withdraw .hint {
+  margin: 0;
+  color: var(--color-on-surface-variant);
+  font-size: var(--type-body-m);
+  line-height: var(--line-body-m);
+}
+
+.withdraw .form-error {
+  margin: 0;
+  color: var(--color-error);
+}
+
+.withdraw .form-error:empty,
+.withdraw #token-status:empty {
+  display: none;
+}
+
+.withdraw details {
+  margin: var(--space-6) 0;
+  padding: 0 var(--space-4) 1px;
+  border-radius: var(--radius-l);
+  background: var(--color-surface-container);
+}
+
+.withdraw summary {
+  padding: var(--space-4) 0;
+  font-weight: var(--weight-title);
+  cursor: pointer;
+}
+
+.withdraw dt {
+  font-weight: var(--weight-title);
+}
+
+.withdraw dd {
+  margin: 0 0 var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+@media print {
+  body:has(.withdraw) :is(.skip-link, .site-header, .site-footer),
+  .withdraw :is(.button, .home-link) {
+    display: none;
+  }
+}

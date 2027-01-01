@@ -115,6 +115,8 @@ services:
     environment:
       MOCK_MOLLIE_HOST: 0.0.0.0
       MOCK_MOLLIE_PUBLIC_URL: ${MOCK_MOLLIE_PUBLIC_URL:-http://localhost:8080/mock-mollie}
+      # Set to 1 to try a failing refund (the withdrawal then stays open)
+      MOCK_MOLLIE_FAIL_REFUNDS: ${MOCK_MOLLIE_FAIL_REFUNDS:-}
     command: ["python3", "/mock/mock_mollie.py", "9200"]
     volumes:
       - ./backend/tools/mock_mollie.py:/mock/mock_mollie.py:ro

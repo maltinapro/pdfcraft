@@ -352,7 +352,7 @@ body {
 
 .header-overflow-menu .app-version { color: var(--color-on-surface-variant); font-size: var(--type-label-m); }
 
-.help-link { display: flex; min-height: 48px; align-items: center; gap: var(--space-2); color: var(--color-primary); }
+.help-link, .withdraw-link { display: flex; min-height: 48px; align-items: center; gap: var(--space-2); color: var(--color-primary); }
 
 .app.app-scroll { padding-bottom: 0; }
 

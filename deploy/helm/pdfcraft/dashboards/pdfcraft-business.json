@@ -959,6 +959,45 @@
         }
       },
       "description": "bought = stamp delivered; the other results are errors (postage_login_failed, postage_wallet_insufficient, postage_download_failed = paid but not downloaded, ...)"
+    },
+    {
+      "id": 26,
+      "type": "stat",
+      "title": "Open withdrawals",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 64
+      },
+      "targets": [
+        {
+          "expr": "max(pdfcraft_withdrawals_open{namespace=~\"$namespace\"}) or vector(0)",
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value"
+      },
+      "description": "Withdrawals the operator still has to handle (pdfcraft-backend withdrawals list)"
     }
   ]
 }
