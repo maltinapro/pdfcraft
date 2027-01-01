@@ -8,7 +8,10 @@ const option = (name, fallback) => {
   return index < 0 ? fallback : process.argv[index + 1]
 }
 const output = resolve(option('--out', '/tmp/pdfcraft-screenshots'))
-const widths = [320, 390, 768, 1440]
+const smoke = process.argv.includes('--smoke')
+const widths = smoke ? [390, 1440] : [320, 390, 768, 1440]
+const languages = smoke ? ['de'] : ['de', 'en']
+const themes = smoke ? ['light'] : ['light', 'dark']
 const routes = ['', 'invoice', 'credit-note', 'offer', 'order', 'delivery-note', 'letter', 'sender', 'documents', 'contacts', 'articles', 'more', 'viewer', 'data', 'buy', 'documents/screenshot-letter', 'documents/unknown']
 const publicPages = [
   ['/', 'landing'],
@@ -140,6 +143,8 @@ const server = production
   ? await preview({ preview: serverOptions })
   : await createServer({ server: serverOptions, clearScreen: false })
 let browser
+const pageErrors = []
+const watchErrors = (page) => page.on('pageerror', (error) => pageErrors.push(`${page.url()}: ${error.stack || error}`))
 
 try {
   if (!production) await server.listen()
@@ -148,8 +153,8 @@ try {
   const baseUrl = `http://127.0.0.1:${address.port}`
   browser = await chromium.launch()
 
-  for (const language of ['de', 'en']) {
-    for (const theme of ['light', 'dark']) {
+  for (const language of languages) {
+    for (const theme of themes) {
       for (const width of widths) {
         const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: theme })
         await context.addInitScript(
@@ -168,10 +173,18 @@ try {
           { language, theme, archive, mockFetch },
         )
         const page = await context.newPage()
+        watchErrors(page)
         for (const route of routes) {
           const routeName = route.replace('/', '-') || 'start'
           await page.goto(`${baseUrl}/app/?capture=${language}-${theme}-${width}-${routeName}#/${route}`, { waitUntil: 'networkidle' })
           await page.locator('.app-header').waitFor()
+          if (route === 'invoice') {
+            const style = await page.locator('.editor-footer-actions .btn').first().evaluate((button) => {
+              const computed = getComputedStyle(button)
+              return { radius: computed.borderRadius, expected: computed.getPropertyValue('--radius-full').trim() }
+            })
+            if (!style.expected || style.radius !== style.expected) throw new Error(`Editor base styles missing at ${language}/${theme}/${width}: ${JSON.stringify(style)}`)
+          }
           if (route === 'documents/screenshot-letter') {
             // The issued PDF is rendered from the snapshot and the stamp card shows the stored image
             await page.locator('.doc-detail-preview canvas').first().waitFor()
@@ -231,10 +244,11 @@ try {
       }
     }
   }
-  for (const theme of ['light', 'dark']) {
+  for (const theme of themes) {
     for (const width of widths) {
       const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: theme })
       const page = await context.newPage()
+      watchErrors(page)
       for (const [path, name] of publicPages) {
         await page.goto(`${baseUrl}${path}`, { waitUntil: 'networkidle' })
         const layout = await page.evaluate(() => ({
@@ -255,13 +269,15 @@ try {
   const overrideContext = await browser.newContext({ viewport: { width: 390, height: 900 }, colorScheme: 'light' })
   await overrideContext.addInitScript(() => localStorage.setItem('pdfcraft.theme', 'dark'))
   const overridePage = await overrideContext.newPage()
+  watchErrors(overridePage)
   for (const [path, name] of publicPages) {
     await overridePage.goto(`${baseUrl}${path}`, { waitUntil: 'networkidle' })
     const theme = await overridePage.locator('html').getAttribute('data-theme')
     if (theme !== 'dark') throw new Error(`${name} did not honor the saved dark theme override`)
   }
   await overrideContext.close()
-  console.log(`Saved ${2 * 2 * widths.length * (routes.length + 1) + 2 * widths.length * publicPages.length} screenshots to ${output}`)
+  if (pageErrors.length) throw new Error(`Uncaught page errors:\n${pageErrors.join('\n')}`)
+  console.log(`Saved ${languages.length * themes.length * widths.length * (routes.length + 1) + themes.length * widths.length * publicPages.length} screenshots to ${output}`)
 } catch (error) {
   if (String(error).includes('Executable doesn’t exist') || String(error).includes('Executable doesn\'t exist')) {
     console.error('Chromium is not installed. Run `npx playwright install chromium` from frontend/.')
