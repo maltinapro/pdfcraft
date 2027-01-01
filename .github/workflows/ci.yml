@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
 
@@ -31,6 +32,74 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run budget
+
+  browser:
+    runs-on: ubuntu-26.04
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run screenshots -- --production --smoke --out /tmp/shots
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: browser-screenshots
+          path: /tmp/shots
+          if-no-files-found: ignore
+
+  images:
+    if: github.event_name == 'push' || startsWith(github.head_ref, 'dependabot/') || startsWith(github.head_ref, 'chore/') || contains(github.event.pull_request.labels.*.name, 'test-images')
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build backend image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: backend/Dockerfile
+          tags: pdfcraft-backend:smoke
+          load: true
+          push: false
+          cache-from: type=gha,scope=pdfcraft-backend-amd64
+      - name: Build frontend image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: frontend/Dockerfile
+          tags: pdfcraft-frontend:smoke
+          build-args: VITE_API_BASE_URL=
+          load: true
+          push: false
+          cache-from: type=gha,scope=pdfcraft-frontend
+      - name: Smoke test images
+        run: |
+          set -eu
+          trap 'docker rm -f pdfcraft-backend-smoke pdfcraft-frontend-smoke >/dev/null 2>&1 || true' EXIT
+          token="ps_$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"
+          hash=$(printf '%s' "$token" | sha256sum | cut -d' ' -f1)
+          docker run -d --name pdfcraft-backend-smoke -p 3000:3000 \
+            -e "SERVICE_TOKENS=smoke:$hash:10" pdfcraft-backend:smoke
+          docker run -d --name pdfcraft-frontend-smoke -p 8080:8080 pdfcraft-frontend:smoke
+          status=$(curl -fsS --retry 30 --retry-all-errors --retry-delay 1 -o /dev/null -w '%{http_code}' http://localhost:3000/health)
+          [ "$status" = 200 ]
+          curl -fsS -o /tmp/invoice.pdf http://localhost:3000/v1/invoices \
+            -H "X-API-Key: $token" -H 'Content-Type: application/json' \
+            --data '{"settings":{"sender":{"name":"Muster GmbH","address":"Musterstr. 1","city":"12345 Musterstadt"}},"invoice":{"number":"2026-001","date":"2026-01-31","recipient":{"name":"Kunde AG","address":"Kundenweg 5","city":"54321 Kundenstadt"},"items":[{"description":"Beratung","quantity":8,"unit":"h","price":95,"taxRate":19}]}}'
+          [ "$(head -c 4 /tmp/invoice.pdf)" = '%PDF' ]
+          for path in / /app/ /api/; do
+            status=$(curl -fsS --retry 30 --retry-all-errors --retry-delay 1 -o /dev/null -w '%{http_code}' "http://localhost:8080$path")
+            [ "$status" = 200 ]
+          done
 
   # Lints docs/openapi.yaml (rules in redocly.yaml; warnings fail the job). The file is generated from
   # the backend code: the backend tests (`openapi_*`) fail when it is outdated or an example is invalid.
@@ -158,12 +227,12 @@ jobs:
   # The only CI check the ruleset of main requires. Add new jobs to needs here, not in the settings.
   ci-ok:
     if: always() # A skipped required check counts as passed.
-    needs: [frontend, openapi, backend, deny, einvoice, helm-lint]
+    needs: [frontend, openapi, backend, deny, einvoice, helm-lint, browser, images]
     runs-on: ubuntu-26.04
     steps:
       - name: All jobs succeeded
         env:
           RESULTS: ${{ toJSON(needs) }}
         run: |
-          # images may be skipped once E13-03 adds it (it only runs for dependency or Dockerfile changes).
+          # images may be skipped on ordinary PRs.
           jq -e 'to_entries | all(.value.result == "success" or (.key == "images" and .value.result == "skipped"))' <<< "$RESULTS"

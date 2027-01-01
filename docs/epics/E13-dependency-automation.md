@@ -104,7 +104,7 @@ Order: 01, 02 and 03 first (any order) → 04 → 05 → 06 → 07 → 08 → 09
 
 - [ ] **E13-01 Required checks for `main`** – [#336](https://github.com/maltinapro/pdfcraft/issues/336)
 - [ ] **E13-02 Bot app, secrets and Copilot trigger test** – [#337](https://github.com/maltinapro/pdfcraft/issues/337)
-- [ ] **E13-03 Tests that make unattended merges safe** – [#338](https://github.com/maltinapro/pdfcraft/issues/338)
+- [x] **E13-03 Tests that make unattended merges safe** – [#338](https://github.com/maltinapro/pdfcraft/issues/338)
 - [ ] **E13-04 Dependabot replaces Renovate** – [#339](https://github.com/maltinapro/pdfcraft/issues/339)
 - [ ] **E13-05 Policy gate and auto-merge** – [#340](https://github.com/maltinapro/pdfcraft/issues/340)
 - [ ] **E13-06 Prepare Copilot for this repository** – [#341](https://github.com/maltinapro/pdfcraft/issues/341)
